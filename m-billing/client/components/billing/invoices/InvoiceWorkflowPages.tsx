@@ -404,7 +404,14 @@ function InvoiceCalculationDetails({
                 line.lineDiscountPercent && line.lineDiscountPercent > 0
                   ? 1 - line.lineDiscountPercent / 100
                   : 1;
-              const computedExcl = line.quantity * line.unitPrice * discountFactor;
+              const standbyPercent = Number(line.sourceRef?.standbyChargePercent);
+              const standbyFactor =
+                line.sourceRef?.standbyListedRate === true &&
+                standbyPercent > 0 &&
+                standbyPercent < 100
+                  ? standbyPercent / 100
+                  : 1;
+              const computedExcl = line.quantity * line.unitPrice * discountFactor * standbyFactor;
               return (
                 <tr key={line.lineNo}>
                   {canSeparateAds ? (
@@ -436,6 +443,7 @@ function InvoiceCalculationDetails({
                   <td className="px-2 py-2 align-top text-[11px] text-gray-700">
                     Amount = Qty({line.quantity}) ×{' '}
                     <InvoiceRatePathHover line={line} currency={currency} />
+                    {standbyFactor < 1 ? ` × ${standbyPercent}% stand by` : ''}
                     {line.lineDiscountPercent && line.lineDiscountPercent > 0
                       ? ` × (1 - ${line.lineDiscountPercent.toFixed(2)}%)`
                       : ''}
@@ -3346,7 +3354,7 @@ export function InvoiceDetailPage({ api, id }: Props & { id: string }) {
         factor != null && Number.isFinite(Number(factor))
           ? ` ROE is now ${Number(factor).toFixed(4)}${
               header.currencyCode === 'USD' ? ' (USD line amounts updated)' : ''
-            }.`
+            }. A conditional ROE for this service replaces the billing-month rate.`
           : '';
       setMsg(
         canRecomputeFromPrep

@@ -248,12 +248,37 @@ type EditableSnapshotInput = {
   billBmeEquipment: boolean;
   inrUsdInvoiceEnabled: boolean;
   inrUsdInvoiceCategories: string[];
+  conditionalExchangeRates: ConditionalRoeForm[];
   fortnightBillingPartCount: string;
   fortnightBillingRanges: Array<{ startDay: string; endDay: string; exchangeRatePerUsd: string }>;
   fortnightMonthRates: FortnightMonthRateForm[];
 };
 
 const LEGACY_FORTNIGHT_ROE_MONTH = '2026-08';
+
+const CONDITIONAL_ROE_SERVICES = ['BHS', 'ADS', 'RAF', 'MAAS', 'CUSTOM'] as const;
+
+type ConditionalRoeForm = { rate: string; categories: string[] };
+
+function conditionalRoePayload(rows: ConditionalRoeForm[]): Array<{ rate: number; categories: string[] }> {
+  const used = new Set<string>();
+  const out: Array<{ rate: number; categories: string[] }> = [];
+  for (const row of rows) {
+    const rate = Number(String(row.rate).trim());
+    if (!(rate > 0)) continue;
+    const categories = row.categories.filter((category) => {
+      if (!CONDITIONAL_ROE_SERVICES.includes(category as (typeof CONDITIONAL_ROE_SERVICES)[number])) {
+        return false;
+      }
+      if (used.has(category)) return false;
+      used.add(category);
+      return true;
+    });
+    if (categories.length === 0) continue;
+    out.push({ rate, categories });
+  }
+  return out;
+}
 
 type AdditionalCustomerInheritChoice = {
   customerCode: string;
@@ -469,6 +494,8 @@ export function ContractFormDialog({
   const [billBmeEquipment, setBillBmeEquipment] = useState(false);
   const [inrUsdInvoiceEnabled, setInrUsdInvoiceEnabled] = useState(false);
   const [inrUsdInvoiceCategories, setInrUsdInvoiceCategories] = useState<string[]>([]);
+  const [conditionalExchangeRates, setConditionalExchangeRates] = useState<ConditionalRoeForm[]>([]);
+  const [showConditionalRoe, setShowConditionalRoe] = useState(false);
   const [fortnightBillingPartCount, setFortnightBillingPartCount] = useState('2');
   const [fortnightBillingRanges, setFortnightBillingRanges] = useState<
     Array<{ startDay: string; endDay: string; exchangeRatePerUsd: string }>
@@ -536,6 +563,7 @@ export function ContractFormDialog({
         billBmeEquipment,
         inrUsdInvoiceEnabled,
         inrUsdInvoiceCategories,
+        conditionalExchangeRates,
         fortnightBillingPartCount,
         fortnightBillingRanges,
         fortnightMonthRates,
@@ -559,6 +587,7 @@ export function ContractFormDialog({
       billBmeEquipment,
       inrUsdInvoiceEnabled,
       inrUsdInvoiceCategories,
+      conditionalExchangeRates,
       fortnightBillingPartCount,
       fortnightBillingRanges,
       fortnightMonthRates,
@@ -973,6 +1002,12 @@ export function ContractFormDialog({
       setBillBmeEquipment(record.billBmeEquipment === true);
       setInrUsdInvoiceEnabled(record.inrUsdInvoiceEnabled === true);
       setInrUsdInvoiceCategories(record.inrUsdInvoiceCategories ?? []);
+      const savedConditionalRoe = (record.conditionalExchangeRates ?? []).map((row) => ({
+        rate: row.rate != null ? String(row.rate) : '',
+        categories: (row.categories ?? []).map((category) => String(category)),
+      }));
+      setConditionalExchangeRates(savedConditionalRoe);
+      setShowConditionalRoe(savedConditionalRoe.length > 0);
       setFortnightBillingPartCount(nextFortnightPartCount);
       setFortnightBillingRanges(nextFortnightRanges);
       const nextMonthRates = seedFortnightMonthRates(
@@ -1047,6 +1082,10 @@ export function ContractFormDialog({
           billBmeEquipment: record.billBmeEquipment === true,
           inrUsdInvoiceEnabled: record.inrUsdInvoiceEnabled === true,
           inrUsdInvoiceCategories: record.inrUsdInvoiceCategories ?? [],
+          conditionalExchangeRates: (record.conditionalExchangeRates ?? []).map((row) => ({
+            rate: row.rate != null ? String(row.rate) : '',
+            categories: (row.categories ?? []).map((category) => String(category)),
+          })),
           fortnightBillingPartCount: nextFortnightPartCount,
           fortnightBillingRanges: nextFortnightRanges,
           fortnightMonthRates: nextMonthRates,
@@ -1075,6 +1114,8 @@ export function ContractFormDialog({
       setBillBmeEquipment(false);
       setInrUsdInvoiceEnabled(false);
       setInrUsdInvoiceCategories([]);
+      setConditionalExchangeRates([]);
+      setShowConditionalRoe(false);
       setFortnightBillingPartCount('2');
       setFortnightBillingRanges(defaultFortnightRanges(2));
       setFortnightMonthRates([]);
@@ -1123,6 +1164,7 @@ export function ContractFormDialog({
           billBmeEquipment: false,
           inrUsdInvoiceEnabled: false,
           inrUsdInvoiceCategories: [],
+          conditionalExchangeRates: [],
           fortnightBillingPartCount: '2',
           fortnightBillingRanges: defaultFortnightRanges(2),
           fortnightMonthRates: [],
@@ -1375,6 +1417,19 @@ export function ContractFormDialog({
         setSaving(false);
         return;
       }
+      const incompleteConditionalRoe = conditionalExchangeRates.some((row) => {
+        const hasRate = String(row.rate).trim() !== '';
+        const hasService = row.categories.length > 0;
+        if (!hasRate && !hasService) return false;
+        return !(Number(row.rate) > 0) || !hasService;
+      });
+      if (incompleteConditionalRoe) {
+        setError('Enter a conditional ROE greater than zero and select at least one service type.');
+        setShowAdditionalTerms(true);
+        setShowConditionalRoe(true);
+        setSaving(false);
+        return;
+      }
 
       const volumePayload = bhsVolumeSchedules.map((schedule) => ({
         chargeKind: 'comprehensive' as const,
@@ -1460,6 +1515,7 @@ export function ContractFormDialog({
           billBmeEquipment,
           inrUsdInvoiceEnabled,
           inrUsdInvoiceCategories: inrUsdInvoiceEnabled ? inrUsdInvoiceCategories : [],
+          conditionalExchangeRates: conditionalRoePayload(conditionalExchangeRates),
           adsEquipmentRules: adsRulesPayload,
           bhsVolumeSchedules: volumePayload,
           bhsConcessionCoverage,
@@ -1509,6 +1565,7 @@ export function ContractFormDialog({
           billBmeEquipment,
           inrUsdInvoiceEnabled,
           inrUsdInvoiceCategories: inrUsdInvoiceEnabled ? inrUsdInvoiceCategories : [],
+          conditionalExchangeRates: conditionalRoePayload(conditionalExchangeRates),
           adsEquipmentRules: adsRulesPayload,
           bhsVolumeSchedules: volumePayload,
           bhsConcessionCoverage,
@@ -1827,7 +1884,7 @@ export function ContractFormDialog({
                           Generate the invoice in INR + USD
                         </span>
                         <span className="mt-0.5 block text-xs text-[color:var(--billing-text-muted)]">
-                          USD invoices keep the same totals. Each line also shows the ROE and the INR amount. Royalty, gross, GST, and the amount in words are printed in both currencies.
+                          A USD invoice keeps its totals and also prints the ROE and the INR amount. An INR invoice keeps its totals and also prints the USD amount at the same ROE. Royalty, gross, GST, and the amount in words are printed in both currencies.
                         </span>
                       </span>
                     </label>
@@ -2823,6 +2880,103 @@ export function ContractFormDialog({
                             aria-invalid={Boolean(validationErrors.standbyChargesPercent)}
                           />
                         </ContractField>
+                      </div>
+                    </SghaDisclosure>
+
+                    <SghaDisclosure
+                      open={showConditionalRoe}
+                      onToggle={() => setShowConditionalRoe((open) => !open)}
+                      title="Conditional ROE"
+                      description="When the agreement states an exchange rate other than the billing-month rate, use it for the service types selected here."
+                    >
+                      <div className="grid gap-3">
+                        {conditionalExchangeRates.map((row, index) => (
+                          <div key={index} className={cn(contractUi.nestedCard, 'grid gap-3')}>
+                            <div className="flex flex-wrap items-end justify-between gap-3">
+                              <ContractField label="Agreement ROE" htmlFor={`conditional-roe-${index}`}>
+                                <ContractInput
+                                  id={`conditional-roe-${index}`}
+                                  type="number"
+                                  min={0}
+                                  step="0.0001"
+                                  value={row.rate}
+                                  onChange={(event) =>
+                                    setConditionalExchangeRates((current) =>
+                                      current.map((item, itemIndex) =>
+                                        itemIndex === index ? { ...item, rate: event.target.value } : item,
+                                      ),
+                                    )
+                                  }
+                                  placeholder="89"
+                                />
+                              </ContractField>
+                              <button
+                                type="button"
+                                className={contractUi.btnGhost}
+                                onClick={() =>
+                                  setConditionalExchangeRates((current) =>
+                                    current.filter((_, itemIndex) => itemIndex !== index),
+                                  )
+                                }
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            <div>
+                              <p className="text-xs font-semibold text-[color:var(--billing-heading)]">
+                                Apply to
+                              </p>
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {CONDITIONAL_ROE_SERVICES.map((category) => {
+                                  const selected = row.categories.includes(category);
+                                  return (
+                                    <label
+                                      key={category}
+                                      className="inline-flex items-center gap-2 rounded-lg border border-[color:var(--billing-border)] bg-white px-3 py-1.5 text-sm"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        className="h-4 w-4 accent-[color:var(--billing-primary)]"
+                                        checked={selected}
+                                        onChange={() =>
+                                          setConditionalExchangeRates((current) =>
+                                            current.map((item, itemIndex) => {
+                                              if (itemIndex === index) {
+                                                return {
+                                                  ...item,
+                                                  categories: selected
+                                                    ? item.categories.filter((value) => value !== category)
+                                                    : [...item.categories, category],
+                                                };
+                                              }
+                                              return {
+                                                ...item,
+                                                categories: item.categories.filter((value) => value !== category),
+                                              };
+                                            }),
+                                          )
+                                        }
+                                      />
+                                      {category === 'CUSTOM' ? 'Custom' : category}
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          className={contractUi.btnGhost}
+                          onClick={() =>
+                            setConditionalExchangeRates((current) => [
+                              ...current,
+                              { rate: '', categories: [] },
+                            ])
+                          }
+                        >
+                          Add conditional ROE
+                        </button>
                       </div>
                     </SghaDisclosure>
 

@@ -247,6 +247,32 @@ describe('rendered tax invoice PDF', () => {
     expectInOrder(cells, ['Charges for Technical handling', 'Charges for Turnaround handling']);
   });
 
+  it('prints INR and USD together on an INR ADS invoice', async () => {
+    const lines = [adsLine(1, 'Toilet service', 1, 4717)];
+    const { input, cells } = await render({
+      header: header({
+        stationCode: 'DEL',
+        customerCode: 'B3',
+        customerName: 'Bhutan Air',
+        invoiceCategory: 'ADS',
+        currencyCode: 'INR',
+        currencyFactor: 89,
+        subtotalExclTax: 4717,
+        totalInclTax: 4717,
+      }),
+      lines,
+      inrUsdInvoiceCategories: ['ADS'],
+    });
+    expect(input.dualCurrencyLayout).toBe(true);
+    expect(input.lines[0]?.unitPrice).toBe(53);
+    expect(input.lines[0]?.amount).toBe(53);
+    expect(input.lines[0]?.amountInr).toBe(4717);
+    expect(cells).toContain('Amount (USD)');
+    expect(cells).toContain('Amount (INR)');
+    expect(cells).toContain('53.00');
+    expect(cells).toContain('4,717');
+  });
+
   it('RAF keeps the clock beside the invoice date', async () => {
     const { input, cells } = await render({
       header: header({ invoiceCategory: 'RAF', subtotalExclTax: 1000 }),

@@ -75,6 +75,8 @@ import {
   shapeContractForAdditionalCustomer,
 } from '../utils/additional-customer-inherit.util';
 import {
+  conditionalRoeForInvoiceCategory,
+  contractPrintsInrAndUsd,
   commercialCustomerCode,
   resolveBillingCurrency,
   shouldApplyUsdRoeToLineAmounts,
@@ -659,9 +661,23 @@ export class BillingInvoiceDraftsService {
             currencyCode,
             periodGroup.records,
           );
+          const category =
+            preparationInvoiceCategory(periodGroup.records[0]?.sourceType) ?? 'BHS';
+          const dualRate =
+            currencyCode === 'INR' && contractPrintsInrAndUsd(invoiceContract, category)
+              ? await this.currencyEngine.resolveFactor(
+                  ctx,
+                  'USD',
+                  documentDate,
+                  periodGroup.records[0]?.billingPeriodStart,
+                )
+              : undefined;
           const composeOptions = {
             ...volumeOptions,
-            currencyFactorOverride: periodGroup.exchangeRatePerUsd,
+            currencyFactorOverride:
+              conditionalRoeForInvoiceCategory(invoiceContract, category) ??
+              periodGroup.exchangeRatePerUsd ??
+              (dualRate && dualRate > 1 ? dualRate : undefined),
           };
           const rateGroups = splitBhsPreparationByUnitRate(periodGroup.records, invoiceContract, {
             currencyCode,
@@ -1155,7 +1171,7 @@ export class BillingInvoiceDraftsService {
     if (!line) throw new NotFoundException('Line not found');
 
     this.applyInvoiceLinePatch(line, dto);
-    line.lineAmountExclTax = round2(line.quantity * line.unitPrice);
+    line.lineAmountExclTax = adsLineAmountExclTax(line);
     const tax = await this.taxEngine.calculateLine(ctx, {
       lineAmountExclTax: line.lineAmountExclTax,
       serviceCode: line.serviceCode,
@@ -1209,7 +1225,7 @@ export class BillingInvoiceDraftsService {
       }
 
       this.applyInvoiceLinePatch(line, item);
-      line.lineAmountExclTax = round2(line.quantity * line.unitPrice);
+      line.lineAmountExclTax = adsLineAmountExclTax(line);
       const tax = await this.taxEngine.calculateLine(ctx, {
         lineAmountExclTax: line.lineAmountExclTax,
         serviceCode: line.serviceCode,
@@ -1299,7 +1315,7 @@ export class BillingInvoiceDraftsService {
     const header = await this.getHeaderDoc(ctx, id);
     const lines = await this.lineModel.find({ invoiceId: header._id });
     for (const line of lines) {
-      line.lineAmountExclTax = round2(line.quantity * line.unitPrice);
+      line.lineAmountExclTax = adsLineAmountExclTax(line);
       const tax = await this.taxEngine.calculateLine(ctx, {
         lineAmountExclTax: line.lineAmountExclTax,
         serviceCode: line.serviceCode,
@@ -1692,6 +1708,32 @@ export class BillingInvoiceDraftsService {
     );
   }
 
+  /** Agreement ROE for this invoice's service, otherwise the fortnight part rate. */
+  private async agreedExchangeRateForHeader(
+    ctx: StationScopeContext,
+    header: {
+      contractId?: unknown;
+      customerCode?: string;
+      stationCode?: string;
+      documentDate?: Date;
+      billingPeriodStart?: Date | null;
+      billingPeriodEnd?: Date | null;
+      invoiceCategory?: string | null;
+    },
+  ): Promise<number | null> {
+    const customerCode = String(header.customerCode ?? '').trim().toUpperCase();
+    const linked = await resolveActiveContractForInvoice(this.contractModel, ctx, {
+      contractId: header.contractId,
+      customerCode,
+      documentDate: header.documentDate ?? new Date(),
+      stationCode: header.stationCode ?? ctx.stationCode,
+    });
+    const contract = shapeContractForAdditionalCustomer(linked, customerCode) ?? linked;
+    const agreed = conditionalRoeForInvoiceCategory(contract, header.invoiceCategory);
+    if (agreed != null) return agreed;
+    return this.fortnightExchangeRateForHeader(ctx, header);
+  }
+
   async refreshRates(ctx: StationScopeContext, id: string, actor: BillingActor) {
     const header = await this.getHeaderDoc(ctx, id);
     if (!this.approvalWorkflow.canEdit(header.status)) {
@@ -1714,7 +1756,7 @@ export class BillingInvoiceDraftsService {
       !header.adsSplitFamilyId &&
       String(header.invoiceCategory ?? '').trim().toUpperCase() !== 'RAF';
 
-    const partRate = await this.fortnightExchangeRateForHeader(ctx, header);
+    const partRate = await this.agreedExchangeRateForHeader(ctx, header);
     const invoiceCurrency = String(header.currencyCode ?? 'INR').trim().toUpperCase();
     let factor: number;
     if (partRate != null) {
@@ -2004,7 +2046,7 @@ export class BillingInvoiceDraftsService {
     }
 
     if (!header.totalReceivableInUsd) {
-      const partRate = await this.fortnightExchangeRateForHeader(ctx, header);
+      const partRate = await this.agreedExchangeRateForHeader(ctx, header);
       if (partRate != null) {
         header.currencyFactor = partRate;
       } else {
@@ -2211,7 +2253,7 @@ export class BillingInvoiceDraftsService {
         if (lineDto.uom?.trim()) line.uom = lineDto.uom.trim();
         if (lineDto.quantity != null) line.quantity = Number(lineDto.quantity);
         if (lineDto.unitPrice != null) line.unitPrice = Number(lineDto.unitPrice);
-        line.lineAmountExclTax = round2(line.quantity * line.unitPrice);
+        line.lineAmountExclTax = adsLineAmountExclTax(line);
         const tax = await this.taxEngine.calculateLine(ctx, {
           lineAmountExclTax: line.lineAmountExclTax,
           serviceCode: line.serviceCode,
@@ -2303,7 +2345,7 @@ export class BillingInvoiceDraftsService {
       );
     }
 
-    const partRate = await this.fortnightExchangeRateForHeader(ctx, header);
+    const partRate = await this.agreedExchangeRateForHeader(ctx, header);
     const factor =
       partRate ??
       (await this.currencyEngine.resolveFactor(
@@ -2434,7 +2476,7 @@ export class BillingInvoiceDraftsService {
 
     for (const line of lines) {
       line.unitPrice = round2(line.unitPrice * factor);
-      line.lineAmountExclTax = round2(line.quantity * line.unitPrice);
+      line.lineAmountExclTax = adsLineAmountExclTax(line);
       const tax = await this.taxEngine.calculateLine(ctx, {
         lineAmountExclTax: line.lineAmountExclTax,
         serviceCode: line.serviceCode,
@@ -3456,6 +3498,8 @@ export class BillingInvoiceDraftsService {
   ) {
     if (records.length === 0) return;
 
+    invalidateInvoiceContractCache();
+
     // Flights can move to another customer code when an airline's code is
     // replaced (Delhi CIF → CI). The draft follows them so the contract, name,
     // and address come from the customer that now bills these flights.
@@ -3526,18 +3570,36 @@ export class BillingInvoiceDraftsService {
     const partRate =
       partWindow?.exchangeRatePerUsd ??
       (await this.fortnightExchangeRateForHeader(ctx, header));
+    const rebuildCategory = String(header.invoiceCategory ?? '').trim().toUpperCase();
+    const dualRate =
+      currencyCode === 'INR' &&
+      contractPrintsInrAndUsd(contract, rebuildCategory) &&
+      !(partRate != null && partRate > 0)
+        ? await this.currencyEngine.resolveFactor(
+            ctx,
+            'USD',
+            documentDate,
+            header.billingPeriodStart,
+          )
+        : undefined;
     const composed = await this.invoiceEngine.composeFromPreparation(
       ctx,
       records,
       documentDate,
       currencyCode,
       contract,
-      { ...volumeOptions, currencyFactorOverride: partRate ?? undefined },
+      {
+        ...volumeOptions,
+        currencyFactorOverride:
+          conditionalRoeForInvoiceCategory(contract, rebuildCategory) ??
+          partRate ??
+          (dualRate && dualRate > 1 ? dualRate : undefined),
+      },
     );
     if (partWindow) {
       composed.billingPeriodStart = partWindow.start;
       composed.billingPeriodEnd = partWindow.end;
-      if (partWindow.exchangeRatePerUsd > 0) {
+      if (partWindow.exchangeRatePerUsd > 0 && conditionalRoeForInvoiceCategory(contract, rebuildCategory) == null) {
         composed.currencyFactor = partWindow.exchangeRatePerUsd;
       }
     }
@@ -3726,7 +3788,9 @@ export class BillingInvoiceDraftsService {
           {
             ...volumeOptions,
             currencyFactorOverride:
-              (await this.fortnightExchangeRateForHeader(ctx, header)) ?? undefined,
+              conditionalRoeForInvoiceCategory(contract, header.invoiceCategory) ??
+              (await this.fortnightExchangeRateForHeader(ctx, header)) ??
+              undefined,
           },
         );
         const draftNumber = await this.nextDraftNumber(stationCode);
@@ -4068,10 +4132,8 @@ export class BillingInvoiceDraftsService {
     header.aeraCeilingExceeded = aeraLines.length > 0;
     header.aeraCeilingExceededLines = aeraLines;
 
-    // USD receivable mode: keep line amounts + ROE as-is; only header tax totals change.
-    // Fortnight parts keep the rate saved on that part. Other invoices use Conversion Rates.
     if (!header.totalReceivableInUsd) {
-      const partRate = await this.fortnightExchangeRateForHeader(ctx, header);
+      const partRate = await this.agreedExchangeRateForHeader(ctx, header);
       if (partRate != null) {
         header.currencyFactor = partRate;
       } else {
@@ -4206,7 +4268,7 @@ export class BillingInvoiceDraftsService {
     for (const line of lineDocs) {
       if (!line) continue;
       line.unitPrice = roundUsdPrice(line.unitPrice / factor);
-      line.lineAmountExclTax = round2(line.quantity * line.unitPrice);
+      line.lineAmountExclTax = adsLineAmountExclTax(line);
       const tax = await this.taxEngine.calculateLine(ctx, {
         lineAmountExclTax: line.lineAmountExclTax,
         serviceCode: line.serviceCode,
@@ -4272,6 +4334,20 @@ export class BillingInvoiceDraftsService {
 
 function round2(n: number) {
   return Math.round(n * 100) / 100;
+}
+
+/** Standby keeps the contract rate on the line. The amount is that rate times the standby percent. */
+function adsLineAmountExclTax(line: {
+  quantity?: number;
+  unitPrice?: number;
+  sourceRef?: { standbyChargePercent?: number; standbyListedRate?: boolean } | null;
+}): number {
+  const percent = Number(line.sourceRef?.standbyChargePercent);
+  const factor =
+    line.sourceRef?.standbyListedRate === true && percent > 0 && percent < 100
+      ? percent / 100
+      : 1;
+  return round2(Number(line.quantity) * Number(line.unitPrice) * factor);
 }
 
 function roundUsdPrice(n: number) {

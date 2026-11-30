@@ -115,9 +115,10 @@ describe('InvoiceEngineService ADS contract conditions', () => {
       expect(normal.unitPrice).toBe(7800);
       expect(standby.description).toBe('Ground Power Unit-140 KV [50% stand by charged]');
       expect(standby.quantity).toBe(1);
-      expect(standby.unitPrice).toBe(3900);
+      expect(standby.unitPrice).toBe(7800);
       expect(standby.lineAmountExclTax).toBe(3900);
       expect(standby.sourceRef?.standbyChargePercent).toBe(50);
+      expect(standby.sourceRef?.standbyListedRate).toBe(true);
       expect(composed.subtotalExclTax).toBe(11700);
     });
 
@@ -130,6 +131,105 @@ describe('InvoiceEngineService ADS contract conditions', () => {
       expect(composed.lines[0].quantity).toBe(2);
       expect(composed.lines[0].unitPrice).toBe(7800);
     });
+
+    it('does not price a pushback waiting for ATC or a cancelled departure as standby', async () => {
+      const composed = await compose(
+        service,
+        [
+          use({
+            serial: '1',
+            equipment: 'Push Back Narrow Body',
+            uom: 'Per Push',
+            remarks: '00:27 (STAND BY AT BAY B18 FOR A/C TOW DUE TO ATC CLEARANCE)',
+          }),
+          use({
+            serial: '1',
+            equipment: 'Push Back Narrow Body',
+            uom: 'Per Push',
+            remarks: '00:40 (STAND BY AT BAY B18 FOR DEP FINALLY DEP CANCELLED)',
+          }),
+        ],
+        {
+          adsBillingEnabled: true,
+          conditionalCharges: { standbyChargesPercent: 50 },
+          adsEquipmentRules: [
+            {
+              serviceCode: 'Push Back Narrow Body',
+              includedForAds: true,
+              unitPriceINR: 140,
+              uom: 'Per Push',
+              freePerFlight: 1,
+              aircraftTypes: [],
+            },
+          ],
+        },
+      );
+      expect(composed.lines).toHaveLength(1);
+      expect(composed.lines[0].description).toBe('Push Back Narrow Body');
+      expect(composed.lines[0].unitPrice).toBe(140);
+      expect(composed.lines[0].quantity).toBe(1);
+      expect(composed.lines[0].lineAmountExclTax).toBe(140);
+    expect(composed.lines[0].sourceRef?.standbyChargePercent).toBeUndefined();
+  });
+
+  it('bills a BME ground power unit as GPU-140KV when the flight has no other GPU', async () => {
+    const contract = {
+      adsBillingEnabled: true,
+      conditionalCharges: {},
+      adsEquipmentRules: [
+        {
+          serviceCode: 'Ground Power Unit-140 KV',
+          includedForAds: true,
+          unitPriceINR: 6600,
+          uom: 'Per Hour',
+          aircraftTypes: [],
+        },
+      ],
+    };
+    const onlyBme = await compose(
+      service,
+      [
+        use({
+          serial: '1',
+          equipment: 'Ground Power Unit (BME)',
+          uom: 'Per Hour',
+          usageHours: 1.5,
+          remarks: '01:30',
+        }),
+      ],
+      contract,
+    );
+    expect(onlyBme.lines).toHaveLength(1);
+    expect(onlyBme.lines[0].description).toBe('Ground Power Unit-140 KV');
+    expect(onlyBme.lines[0].unitPrice).toBe(6600);
+
+    const besideNamedGpu = await compose(
+      service,
+      [
+        use({
+          serial: '2',
+          equipment: 'Ground Power Unit (BME)',
+          uom: 'Per Hour',
+          usageHours: 1,
+          remarks: '01:00',
+        }),
+        {
+          ...use({
+            serial: '2',
+            equipment: 'Ground Power Unit - 140KV',
+            uom: 'Per Hour',
+            usageHours: 1,
+            remarks: '01:00',
+          }),
+          sourceRef: { serialNo: '2', usageRowId: '2:gpu140', flightNo: 'XX1' },
+        },
+      ],
+      contract,
+    );
+    expect(besideNamedGpu.lines).toHaveLength(1);
+    expect(besideNamedGpu.lines[0].description).toBe('Ground Power Unit-140 KV');
+    expect(besideNamedGpu.lines[0].sourceRef?.usedQuantity).toBe(1);
+  });
   });
 
   it('charges a per-turnaround passenger coach once per flight', async () => {
@@ -159,6 +259,64 @@ describe('InvoiceEngineService ADS contract conditions', () => {
     // Two flights, one charge each.
     expect(composed.lines[0].quantity).toBe(2);
     expect(composed.lines[0].lineAmountExclTax).toBe(380);
+  });
+
+  it('does not charge a second copy of the same step-ladder engagement', async () => {
+    const contract = {
+      adsBillingEnabled: true,
+      adsEquipmentRules: [
+        {
+          serviceCode: 'Pax Step Ladder (remote bay) Motorized - Narrow Body',
+          includedForAds: true,
+          unitPriceINR: 120,
+          uom: 'Per Flight',
+          freePerFlight: 1,
+          aircraftTypes: [],
+        },
+      ],
+    };
+    const ladder = (
+      serial: string,
+      row: string,
+      from: string,
+      to: string,
+      remarks: string,
+    ) => ({
+      ...use({
+        serial,
+        equipment: 'Motorized Passenger Step Ladder',
+        uom: 'Per Flight',
+        remarks,
+      }),
+      sourceRef: { serialNo: serial, usageRowId: `${serial}:${row}`, flightNo: 'KU383' },
+      operationalSnapshot: {
+        aircraftType: 'A321-200',
+        equipment_name: 'Motorized Passenger Step Ladder',
+        adsParticular: 'Motorized Passenger Step Ladder',
+        qty: 1,
+        remarks,
+        from_time: from,
+        to_time: to,
+        serialNumber: serial,
+      },
+    });
+    const composed = await compose(
+      service,
+      [
+        // One use, saved twice with the same times.
+        ladder('1', '7', '06:30', '07:35', '01:05'),
+        ladder('1', '8', '06:30', '07:35', '01:05'),
+        // Three different positions on one flight. One is free.
+        ladder('2', '9', '06:30', '07:10', '00:40 (AT BAY B18)'),
+        ladder('2', '19', '23:25', '01:45', '02:20 (USED AT BAY 246)'),
+        ladder('2', '22', '14:50', '14:55', '00:05 (USED AT BAY 246)'),
+      ],
+      contract,
+    );
+    expect(composed.lines).toHaveLength(1);
+    expect(composed.lines[0].sourceRef?.usedQuantity).toBe(4);
+    expect(composed.lines[0].quantity).toBe(2);
+    expect(composed.lines[0].lineAmountExclTax).toBe(240);
   });
 
   it('charges any per-turnaround equipment once per flight', async () => {
@@ -463,6 +621,58 @@ describe('InvoiceEngineService ADS contract conditions', () => {
     const table = buildAdsAnnexureTable(records as never, contract.adsEquipmentRules, composed.lines);
     expect(table.rows.map((row) => row.serialNo)).toEqual(['3']);
     expect(Object.values(table.totals)).toEqual([3]);
+  });
+
+  it('uses one free count for WCHR, WCHS and WCHC when their FOC matches', async () => {
+    const contract = {
+      adsBillingEnabled: true,
+      adsEquipmentRules: [
+        {
+          serviceCode: 'Wheel Chair - WCHR',
+          includedForAds: true,
+          unitPriceINR: 600,
+          freePerFlight: 2,
+          uom: 'Per Service',
+          aircraftTypes: [],
+        },
+        {
+          serviceCode: 'WCHC',
+          includedForAds: true,
+          unitPriceINR: 900,
+          freePerFlight: 2,
+          uom: 'Per Service',
+          aircraftTypes: [],
+        },
+      ],
+    };
+    const composed = await compose(
+      service,
+      [
+        use({
+          serial: '1',
+          equipment: 'WCHR',
+          serviceCode: 'Scheduled Flight - WCHR',
+          uom: 'Per Service',
+          qty: 3,
+          customerCode: 'CX',
+        }),
+        use({
+          serial: '1',
+          equipment: 'WCHC',
+          serviceCode: 'Scheduled Flight - WCHC',
+          uom: 'Per Service',
+          qty: 2,
+          customerCode: 'CX',
+        }),
+      ],
+      contract,
+    );
+    const wchr = composed.lines.find((line) => line.description.includes('WCHR'))!;
+    const wchc = composed.lines.find((line) => line.description.includes('WCHC'))!;
+    expect(wchr.quantity).toBe(1);
+    expect(wchr.unitPrice).toBe(600);
+    expect(wchc.quantity).toBe(2);
+    expect(wchc.unitPrice).toBe(900);
   });
 
   it('bills nothing while the month stays inside the wheelchair pool', async () => {

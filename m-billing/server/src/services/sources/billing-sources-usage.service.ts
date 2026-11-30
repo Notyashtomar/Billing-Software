@@ -17,6 +17,7 @@ import {
   resolveBillingCustomerCode,
 } from '../../utils/billing-customer-code.util';
 import { fhrStaDatesRangeFilter } from 'src/fhr-collection/utils/sta-dates.util';
+import { markSoleFlightGpuBme } from '../../shared/ads-equipment-inclusion.util';
 import {
   AdsUsageData,
   AdsUsageDataDocument,
@@ -185,6 +186,7 @@ export class BillingSourcesMaaFhrAdsService {
       catalogIndex,
       customerAirlineNames,
     );
+    markSoleFlightGpuBme(mapped);
 
     const filtered =
       mode === 'ads' ? mapped : mapped.filter((row) => row.sourceType === mode);
@@ -234,6 +236,7 @@ export class BillingSourcesMaaFhrAdsService {
     const catalog = await this.loadCatalog(ctx);
     const catalogIndex = buildAdsCatalogIndex(catalog);
     const mapped = await this.loadMappedRows(ctx, query, fromYmd, toYmd, catalogIndex, []);
+    markSoleFlightGpuBme(mapped);
     const usage = dedupeAdsMappedRows(mapped).slice(0, ADS_ROW_LIMIT);
     return this.enrichAdsRowsIndexed(ctx, usage);
   }

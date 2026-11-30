@@ -361,6 +361,18 @@ export class BillingContract {
   @Prop({ type: [String], default: [] })
   inrUsdInvoiceCategories?: string[];
 
+  /** Agreement ROE used instead of the billing-month rate for the selected services. */
+  @Prop({
+    type: [
+      {
+        rate: { type: Number, required: true },
+        categories: { type: [String], default: [] },
+      },
+    ],
+    default: [],
+  })
+  conditionalExchangeRates?: Array<{ rate: number; categories: string[] }>;
+
   @Prop()
   bhsConcessionNote?: string;
 

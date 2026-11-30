@@ -69,6 +69,12 @@ describe('ADS rule conditions from the contract remark', () => {
     }
     expect(isAdsStandbyRemark('00:47')).toBe(false);
     expect(isAdsStandbyRemark('02 TRIP')).toBe(false);
+    expect(
+      isAdsStandbyRemark('00:27 (STAND BY AT BAY B18 FOR A/C TOW DUE TO ATC CLEARANCE)'),
+    ).toBe(false);
+    expect(
+      isAdsStandbyRemark('00:40 (STAND BY AT BAY B18 FOR DEP FINALLY DEP CANCELLED)'),
+    ).toBe(false);
   });
 
   it('does not charge a pushback that was connected and then held', () => {

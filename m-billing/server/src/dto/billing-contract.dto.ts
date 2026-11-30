@@ -90,6 +90,19 @@ export class BhsVolumeScheduleDto {
   bands: BhsVolumeBandDto[];
 }
 
+const CONDITIONAL_ROE_CATEGORIES = ['BHS', 'ADS', 'RAF', 'MAAS', 'CUSTOM'] as const;
+
+export class ConditionalExchangeRateDto {
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.0001)
+  rate: number;
+
+  @IsArray()
+  @IsIn([...CONDITIONAL_ROE_CATEGORIES], { each: true })
+  categories: string[];
+}
+
 export class ContractClauseDto {
   @IsString()
   @IsIn([...CONTRACT_CLAUSE_TYPES])
@@ -654,6 +667,12 @@ export class CreateBillingContractDto {
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
+  @Type(() => ConditionalExchangeRateDto)
+  conditionalExchangeRates?: ConditionalExchangeRateDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
   @Type(() => ContractAdsEquipmentRuleDto)
   adsEquipmentRules?: ContractAdsEquipmentRuleDto[];
 
@@ -828,6 +847,12 @@ export class UpdateBillingContractDto {
   @IsArray()
   @IsIn(['BHS', 'ADS', 'RAF', 'MAAS', 'CUSTOM'], { each: true })
   inrUsdInvoiceCategories?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ConditionalExchangeRateDto)
+  conditionalExchangeRates?: ConditionalExchangeRateDto[];
 
   @IsOptional()
   @IsArray()

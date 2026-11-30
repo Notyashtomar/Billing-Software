@@ -964,7 +964,9 @@ export class BillingSourceEnrichmentService {
           input.operationalData.equipmentName,
           input.operationalData.equipment,
           input.serviceCode,
-        ) && !contractBillsBmeEquipment(rulesContract);
+        ) &&
+        !contractBillsBmeEquipment(rulesContract) &&
+        input.operationalData.billSoleGpuBme !== true;
       const adsContractEnabled = Boolean(
         rulesContract &&
           ((rulesContract as { adsEquipmentRules?: unknown[] }).adsEquipmentRules?.length ??
@@ -1364,6 +1366,15 @@ export class BillingSourceEnrichmentService {
       !adsNotBillable &&
       Boolean(customerCode) &&
       Boolean(input.sourceRef.serialNo || input.sourceRef.usageRowId);
+
+    if (
+      input.operationalData.billSoleGpuBme === true &&
+      billedParticular &&
+      billedParticular !== particular
+    ) {
+      input.operationalData.adsParticular = billedParticular;
+      input.operationalData.particular = billedParticular;
+    }
 
     return {
       sourceType: input.sourceType,
