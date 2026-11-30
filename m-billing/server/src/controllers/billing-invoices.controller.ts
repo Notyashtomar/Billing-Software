@@ -114,6 +114,16 @@ export class BillingInvoicesController {
     return this.invoicesService.remove(station, id, actor);
   }
 
+  @Post(':id/gst-verify')
+  @SkipTimeout()
+  verifyGst(
+    @CurrentBillingStation() station: StationScopeContext,
+    @Param('id') id: string,
+    @CurrentBillingActor() actor: { userId: string; userName: string },
+  ) {
+    return this.invoicesService.verifyGst(station, id, actor).then((data) => successResponse(data));
+  }
+
   @Get(':id/pdf')
   @SkipTimeout()
   async pdf(

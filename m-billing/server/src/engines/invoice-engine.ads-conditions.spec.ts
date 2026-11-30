@@ -229,6 +229,50 @@ describe('InvoiceEngineService ADS contract conditions', () => {
     expect(composed.lines.map((line) => line.description)).toEqual(['Crew Coach']);
   });
 
+  it('does not charge a pushback that was kept in hold', async () => {
+    const contract = {
+      adsBillingEnabled: true,
+      adsEquipmentRules: [
+        {
+          serviceCode: 'Push Back-Narrow Body',
+          includedForAds: true,
+          alwaysChargeable: false,
+          freePerFlight: 1,
+          unitPriceINR: 27800,
+          uom: 'Per Push',
+          aircraftTypes: [],
+        },
+        {
+          serviceCode: 'Crew Coach',
+          includedForAds: true,
+          alwaysChargeable: true,
+          unitPriceINR: 5400,
+          uom: 'Per Trip',
+          aircraftTypes: [],
+        },
+      ],
+    };
+    const push = (serial: string, remarks: string) =>
+      use({
+        serial,
+        equipment: 'Push Back Narrow Body',
+        uom: 'Per Push',
+        remarks,
+        customerCode: 'KB',
+      });
+    const composed = await compose(
+      service,
+      [
+        push('1', '00:25 (P/BACK CONNECTED BUT KEPT IN HOLD DUE TO ATC CLEARANCE)'),
+        push('2', '00:20'),
+        use({ serial: '2', equipment: 'Crew Coach', uom: 'Per Trip', customerCode: 'KB' }),
+      ],
+      contract,
+    );
+    // The held push is not a use. The other flight's one pushback is inside the free count.
+    expect(composed.lines.map((line) => line.description)).toEqual(['Crew Coach']);
+  });
+
   it('keeps charging every trip when the passenger coach is priced per trip', async () => {
     const composed = await compose(
       service,

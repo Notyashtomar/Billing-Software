@@ -724,6 +724,11 @@ export interface BillingInvoiceHeader {
   billingPeriodLabel?: string;
   /** Invoice family: BHS | ADS | RAF | MAAS | CUSTOM | OTHER */
   invoiceCategory?: string;
+  /** IRN and buyer details returned by the GST e-invoice portal. */
+  gstIrn?: string;
+  gstAckNo?: string;
+  gstBuyerLegalName?: string;
+  gstBuyerStatus?: string;
   /** True when a line bills above the AERA ceiling for its aircraft code and FY. */
   aeraCeilingExceeded?: boolean;
   aeraCeilingExceededLines?: number[];

@@ -4,6 +4,7 @@ import {
   adsStandbyChargePercent,
   isAdsStandbyRemark,
   isPerTurnaroundEquipmentUom,
+  pushbackNotChargeable,
   parseAdsRuleConditions,
   scheduledGroundMinutes,
 } from './ads-rule-conditions';
@@ -68,6 +69,36 @@ describe('ADS rule conditions from the contract remark', () => {
     }
     expect(isAdsStandbyRemark('00:47')).toBe(false);
     expect(isAdsStandbyRemark('02 TRIP')).toBe(false);
+  });
+
+  it('does not charge a pushback that was connected and then held', () => {
+    const held = '00:25 (P/BACK CONNECTED BUT KEPT IN HOLD DUE TO ATC CLEARANCE)';
+    expect(
+      pushbackNotChargeable({
+        labels: ['Push Back Narrow Body'],
+        equipmentRemarks: held,
+      }),
+    ).toBe(true);
+    expect(
+      pushbackNotChargeable({
+        labels: ['Push Back Narrow Body'],
+        equipmentRemarks: '00:25',
+        flightRemarks: 'Pushback kept in hold due to ATC',
+      }),
+    ).toBe(true);
+    expect(
+      pushbackNotChargeable({
+        labels: ['Push Back Narrow Body'],
+        equipmentRemarks: '00:25 (FINAL PUSH FROM BAY 246)',
+        flightRemarks: 'Pushback kept in hold due to ATC',
+      }),
+    ).toBe(false);
+    expect(
+      pushbackNotChargeable({
+        labels: ['Ground Power Unit-140 KV'],
+        equipmentRemarks: held,
+      }),
+    ).toBe(false);
   });
 
   it('uses the contract standby percent only when it is a part-charge', () => {

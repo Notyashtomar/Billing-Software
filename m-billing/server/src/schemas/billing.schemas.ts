@@ -1328,6 +1328,30 @@ export class BillingInvoiceHeader {
   @Prop()
   generatedAt?: Date;
 
+  /** Invoice Registration Number returned by the GST e-invoice portal. */
+  @Prop()
+  gstIrn?: string;
+
+  @Prop()
+  gstAckNo?: string;
+
+  @Prop()
+  gstAckDate?: string;
+
+  /** Signed QR payload from the portal. Printed on the invoice and scanned by GST apps. */
+  @Prop()
+  gstSignedQr?: string;
+
+  /** Buyer legal name and status returned by the GSTIN lookup. */
+  @Prop()
+  gstBuyerLegalName?: string;
+
+  @Prop()
+  gstBuyerStatus?: string;
+
+  @Prop()
+  gstVerifiedAt?: Date;
+
   @Prop()
   dueDate?: Date;
 

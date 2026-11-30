@@ -53,6 +53,58 @@ export function isAdsStandbyRemark(remarks: unknown): boolean {
   return /\bstand\s*-?\s*by\b|\bstby\b/i.test(String(remarks ?? ''));
 }
 
+/** Pushback names on the flight report and on the contract. */
+export function isPushbackEquipmentLabel(...values: unknown[]): boolean {
+  return values.some((value) => {
+    const compact = String(value ?? '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '');
+    return (
+      compact.includes('PUSHBACK') ||
+      compact.includes('PBACK') ||
+      compact.includes('PBNB') ||
+      compact.includes('PBWB')
+    );
+  });
+}
+
+/**
+ * The pushback was connected or positioned and then held, so it did not push
+ * the aircraft. "Kept in hold", "on hold", "held" and "occupied and held".
+ */
+export function isPushbackHeldRemark(remarks: unknown): boolean {
+  const text = String(remarks ?? '').toLowerCase();
+  if (!text.trim()) return false;
+  return (
+    /kept\s+(?:in|on)\s+hold/.test(text) ||
+    /\b(?:in|on)\s+hold\b/.test(text) ||
+    /\bheld\b/.test(text) ||
+    /occup\w*\s+and\s+hold/.test(text)
+  );
+}
+
+/** A completed push on this line is still charged, even if the flight note mentions a hold. */
+function pushbackWasCompleted(remarks: unknown): boolean {
+  return /\bfinal\s+push\b|\bpush\s+(?:given|completed|done)\b/i.test(String(remarks ?? ''));
+}
+
+/**
+ * Pushback lines are not charged when their own remark says they were held,
+ * or when the flight remarks tab says the pushback was held and this line
+ * was not a completed push.
+ */
+export function pushbackNotChargeable(opts: {
+  labels: unknown[];
+  equipmentRemarks?: unknown;
+  flightRemarks?: unknown;
+}): boolean {
+  if (!isPushbackEquipmentLabel(...opts.labels)) return false;
+  if (pushbackWasCompleted(opts.equipmentRemarks)) return false;
+  if (isPushbackHeldRemark(opts.equipmentRemarks)) return true;
+  const flightRemarks = String(opts.flightRemarks ?? '');
+  return isPushbackEquipmentLabel(flightRemarks) && isPushbackHeldRemark(flightRemarks);
+}
+
 /** Contract standby percent, when it is a real part-charge (above 0, below 100). */
 export function adsStandbyChargePercent(
   contract: { conditionalCharges?: { standbyChargesPercent?: number | null } | null } | null | undefined,

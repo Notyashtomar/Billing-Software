@@ -1602,12 +1602,17 @@ function resolveInvoiceTermsForLayout(input: InvoicePdfInput): string[] {
 }
 
 /** Page 1 is identical for every station / service: brand, IRN, header grid, particulars, bank block. */
-function renderPage1(doc: PDFKit.PDFDocument, input: InvoicePdfInput): number {
+function renderPage1(doc: PDFKit.PDFDocument, input: InvoicePdfInput, qr: Buffer | null): number {
   let y = renderBrandHeader(doc, input);
   y += drawCell(doc, MARGIN, y, CONTENT_W, invDim(16), `IRN :- ${input.irn?.trim() ?? ''}`, {
     bold: true,
     size: 7.5,
   });
+  if (qr) {
+    const size = 72;
+    doc.image(qr, MARGIN + CONTENT_W - size, y + 4, { width: size, height: size });
+    y += size + 8;
+  }
   y = renderHeaderGrid(doc, input, y);
   y = renderLineItemsTable(doc, input, y);
   return renderBankTable(doc, input, y);
@@ -1724,7 +1729,18 @@ function renderPage2(doc: PDFKit.PDFDocument, input: InvoicePdfInput) {
   doc.text(CHENNAI_INVOICE_FOOTER.authorisedSignatoryLabel, MARGIN + CONTENT_W - 130, y);
 }
 
-export function buildInvoicePdfBuffer(input: InvoicePdfInput): Promise<Buffer> {
+export async function buildInvoicePdfBuffer(input: InvoicePdfInput): Promise<Buffer> {
+  let qr: Buffer | null = null;
+  if (input.signedQr) {
+    try {
+      const qrcode = require('qrcode') as {
+        toBuffer: (text: string, options: { type: 'png'; width: number; margin: number }) => Promise<Buffer>;
+      };
+      qr = await qrcode.toBuffer(input.signedQr, { type: 'png', width: 144, margin: 0 });
+    } catch {
+      qr = null;
+    }
+  }
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 0, bufferPages: true });
     const chunks: Buffer[] = [];
@@ -1732,8 +1748,7 @@ export function buildInvoicePdfBuffer(input: InvoicePdfInput): Promise<Buffer> {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    // One flow for every invoice: page 1 body, then notes/terms on a fresh page.
-    renderPage1(doc, input);
+    renderPage1(doc, input, qr);
     doc.addPage();
     renderPage2(doc, input);
 
