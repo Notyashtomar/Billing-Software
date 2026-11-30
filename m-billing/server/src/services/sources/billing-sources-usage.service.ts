@@ -476,6 +476,10 @@ export class BillingSourcesMaaFhrAdsService {
           'rampDetails1.ifNightHalt': 1,
           equipmentDetails: 1,
           equipmentManpower: 1,
+          'remarks.ghRemarks': 1,
+          'remarks.airlineRemarks': 1,
+          'remarks.AirRepRem': 1,
+          'remarks.feedbackRemarks': 1,
         },
       },
     ];

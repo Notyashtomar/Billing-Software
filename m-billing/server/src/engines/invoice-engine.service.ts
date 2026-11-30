@@ -89,6 +89,7 @@ import {
   isAdsStandbyRemark,
   isPerTurnaroundEquipmentUom,
   parseAdsRuleConditions,
+  pushbackNotChargeable,
   type AdsFlightContext,
 } from '../shared/ads-rule-conditions';
 import {
@@ -1140,6 +1141,17 @@ export class InvoiceEngineService {
       const used = manpowerLine
         ? usedFromContractUom
         : capTurnaroundCrewCoachUsedUnits(usedFromContractUom, snap, particular);
+
+      // A pushback that was connected and then held did not move the aircraft.
+      if (
+        pushbackNotChargeable({
+          labels: [particular, equipmentName, rateMatch.serviceCode, snap.equipment],
+          equipmentRemarks: remarksText,
+          flightRemarks: snap.flightRemarks,
+        })
+      ) {
+        continue;
+      }
 
       if (poolOnly) {
         if (used > 0) {

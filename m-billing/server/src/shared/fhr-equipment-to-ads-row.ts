@@ -571,10 +571,20 @@ function lineBillingYmd(
   );
 }
 
+/** Text written on the flight report remarks tab. */
+export function flightRemarksText(remarks: Record<string, unknown> | null | undefined): string {
+  const source = remarks ?? {};
+  return [source.ghRemarks, source.airlineRemarks, source.AirRepRem, source.feedbackRemarks]
+    .map((value) => String(value ?? '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 function mapDetailLine(opts: {
   serialNo: number;
   main: Record<string, unknown>;
   terminal: Record<string, unknown>;
+  flightRemarks?: string;
   line: Record<string, unknown>;
   lineIndex: number;
   catalog: AdsCatalogIndex;
@@ -725,6 +735,7 @@ function mapDetailLine(opts: {
       to_time: opts.line.to_time ?? opts.line.toTime,
       usage_time: opts.line.usage_time ?? opts.line.usageTime,
       remarks: opts.line.remarks,
+      flightRemarks: opts.flightRemarks || undefined,
       billingDateYmd: billingDate,
       atdDate: billingDate,
       ataDate:
@@ -761,6 +772,7 @@ export function mapFhrDocToAdsRows(
     rampDetails1?: Record<string, unknown> | null;
     equipmentDetails?: unknown;
     equipmentManpower?: Record<string, unknown> | null;
+    remarks?: Record<string, unknown> | null;
   },
   catalog: AdsCatalogIndex,
   opts: { fromYmd: string; toYmd: string; flightWindowYmd?: string | null },
@@ -770,11 +782,13 @@ export function mapFhrDocToAdsRows(
   const main = (fhr.mainDetails ?? {}) as Record<string, unknown>;
   const terminal = (fhr.terminalDetails ?? {}) as Record<string, unknown>;
   const ramp = (fhr.rampDetails1 ?? {}) as Record<string, unknown>;
+  const flightRemarks = flightRemarksText(fhr.remarks);
   const lineOpts = {
     serialNo,
     main,
     terminal,
     ramp,
+    flightRemarks,
     catalog,
     fromYmd: opts.fromYmd,
     toYmd: opts.toYmd,

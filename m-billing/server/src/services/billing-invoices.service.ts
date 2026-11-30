@@ -57,6 +57,13 @@ import { ListInvoicesQueryDto, PostInvoiceDto, BulkDeleteInvoicesDto } from '../
 import { NOT_IN_BIN_FILTER } from '../common/billing-invoice-bin.util';
 import { PaxShiftReportEmailService } from 'src/reports-pax-shift-report/services/pax-shift-report-email.service';
 import {
+  authenticateGstPortal,
+  gstPortalMissing,
+  lookupGstin,
+  readGstPortalConfig,
+  registerInvoiceIrn,
+} from './gst-einvoice.client';
+import {
   concessionTotalsFromSavedHeader,
   resolveActiveContractForInvoice,
 } from '../utils/invoice-concession.util';
@@ -546,6 +553,133 @@ export class BillingInvoicesService {
     });
   }
 
+  /**
+   * Ask the GST e-invoice portal to confirm the airline GSTIN and, when the
+   * document number is acceptable, register the invoice and store its IRN
+   * and signed QR code.
+   */
+  async verifyGst(ctx: StationScopeContext, id: string, actor: BillingActor) {
+    const missing = gstPortalMissing();
+    if (missing.length > 0) {
+      throw new BadRequestException(
+        `GST portal credentials are not configured (${missing.join(', ')}). Create an API user on the e-invoice portal and set those values. An IRN is only issued by that portal.`,
+      );
+    }
+    const config = readGstPortalConfig();
+    if (!config) {
+      throw new BadRequestException('GST portal credentials could not be read.');
+    }
+    const header = await this.getHeaderDoc(ctx, id);
+    const customer = await this.customerModel
+      .findOne({ docType: 'customer', stationCode: header.stationCode, customerCode: header.customerCode })
+      .lean();
+    const buyerGstin = String(customer?.gstRegistrationNo ?? '').trim().toUpperCase();
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(buyerGstin)) {
+      throw new BadRequestException('This customer has no valid GSTIN to verify.');
+    }
+    const settings = await this.settingsModel.findOne({ stationCode: header.stationCode }).lean();
+    const seller = settings?.companyLegalEntity;
+    const sellerGstin = String(seller?.gstin ?? config.gstin).trim().toUpperCase();
+    const session = await authenticateGstPortal(config);
+    const buyer = await lookupGstin(config, session.token, session.sek, buyerGstin);
+    const docNo = String(header.invoiceNumber || header.draftNumber || '').trim();
+    let irnError = '';
+    if (!/^[A-Za-z1-9][A-Za-z0-9/-]{0,15}$/.test(docNo)) {
+      irnError = `The invoice number "${docNo}" is not accepted by the GST portal. It must be 1 to 16 characters.`;
+    } else {
+      const lines = await this.lineModel.find({ invoiceId: header._id }).sort({ lineNo: 1 }).lean();
+      const pin = (String(seller?.address ?? '').match(/\b(\d{6})\b/) ?? [])[1] ?? '';
+      const buyerPin = (String(customer?.address ?? header.customerAddress ?? '').match(/\b(\d{6})\b/) ?? [])[1] ?? pin;
+      if (!pin || !buyerPin) {
+        irnError = 'A 6-digit PIN code is required on the station and customer address before an IRN can be registered.';
+      } else {
+        try {
+          const registered = await registerInvoiceIrn(config, session.token, session.sek, {
+            Version: '1.1',
+            TranDtls: { TaxSch: 'GST', SupTyp: 'B2B', RegRev: 'N', IgstOnIntra: 'N' },
+            DocDtls: {
+              Typ: 'INV',
+              No: docNo,
+              Dt: new Date(header.documentDate).toLocaleDateString('en-GB'),
+            },
+            SellerDtls: {
+              Gstin: sellerGstin,
+              LglNm: seller?.name || 'Bird Flight Services',
+              Addr1: String(seller?.address ?? 'Delhi').slice(0, 100),
+              Loc: 'Delhi',
+              Pin: Number(pin),
+              Stcd: sellerGstin.slice(0, 2),
+            },
+            BuyerDtls: {
+              Gstin: buyerGstin,
+              LglNm: buyer.legalName || header.customerName,
+              Pos: buyerGstin.slice(0, 2),
+              Addr1: String(customer?.address ?? header.customerAddress ?? 'Delhi').slice(0, 100),
+              Loc: 'Delhi',
+              Pin: Number(buyerPin),
+              Stcd: buyerGstin.slice(0, 2),
+            },
+            ItemList: lines.slice(0, 1000).map((line, index) => ({
+              SlNo: String(index + 1),
+              PrdDesc: String(line.description ?? 'Airport service').slice(0, 300),
+              IsServc: 'Y',
+              HsnCd: '996761',
+              Qty: Number(line.quantity) || 1,
+              Unit: 'NOS',
+              UnitPrice: Number(line.unitPrice) || 0,
+              TotAmt: Number(line.lineAmountExclTax) || 0,
+              AssAmt: Number(line.lineAmountExclTax) || 0,
+              GstRt: Number(line.gstPercent) || 0,
+              IgstAmt: Number(line.igstAmount) || 0,
+              CgstAmt: Number(line.cgstAmount) || 0,
+              SgstAmt: Number(line.sgstAmount) || 0,
+              TotItemVal: Number(line.lineAmountInclTax) || 0,
+            })),
+            ValDtls: {
+              AssVal: Number(header.subtotalExclTax) || 0,
+              CgstVal: lines.reduce((sum, line) => sum + (Number(line.cgstAmount) || 0), 0),
+              SgstVal: lines.reduce((sum, line) => sum + (Number(line.sgstAmount) || 0), 0),
+              IgstVal: lines.reduce((sum, line) => sum + (Number(line.igstAmount) || 0), 0),
+              TotInvVal: Number(header.totalInclTax) || 0,
+            },
+          });
+          header.gstIrn = registered.irn;
+          header.gstAckNo = registered.ackNo;
+          header.gstAckDate = registered.ackDate;
+          header.gstSignedQr = registered.signedQr;
+        } catch (error) {
+          irnError = error instanceof Error ? error.message : 'The GST portal did not register this invoice.';
+        }
+      }
+    }
+    header.gstBuyerLegalName = buyer.legalName;
+    header.gstBuyerStatus = buyer.status;
+    header.gstVerifiedAt = new Date();
+    await header.save();
+    await this.auditEngine.log({
+      entityType: 'invoice',
+      entityId: header._id as Types.ObjectId,
+      action: 'gst_verified',
+      userId: actor.userId,
+      userName: actor.userName,
+      stationCode: header.stationCode,
+      actor,
+      changes: { gstin: buyer.gstin, irn: header.gstIrn ?? '', error: irnError },
+    });
+    return {
+      gstin: buyer.gstin,
+      legalName: buyer.legalName,
+      tradeName: buyer.tradeName,
+      status: buyer.status,
+      address: buyer.address,
+      irn: header.gstIrn ?? '',
+      ackNo: header.gstAckNo ?? '',
+      ackDate: header.gstAckDate ?? '',
+      signedQr: Boolean(header.gstSignedQr),
+      irnError,
+    };
+  }
+
   async getSamplePdf() {
     const snapshot = await this.pdfEngine.buildSampleInvoiceSnapshot();
     const file = this.pdfEngine.toDownloadBody(snapshot);
@@ -997,6 +1131,8 @@ export class BillingInvoicesService {
       inrUsdInvoiceCategories:
         contract?.inrUsdInvoiceEnabled === true ? contract.inrUsdInvoiceCategories ?? [] : [],
       hasAnnexures: lines.length > 0,
+      irn: header.gstIrn,
+      signedQr: header.gstSignedQr,
       concessionTotals,
     });
   }

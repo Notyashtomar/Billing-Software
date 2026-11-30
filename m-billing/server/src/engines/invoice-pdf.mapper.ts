@@ -590,6 +590,8 @@ export type BuildInvoicePdfInputParams = {
   concessionFeePercent?: number;
   concessionTotals?: InvoiceConcessionTotals;
   irn?: string;
+  /** Signed QR text returned by the GST portal. */
+  signedQr?: string;
   hasAnnexures?: boolean;
   serviceTableTitle?: string;
   /** Fortnight contract — "For the Period" prints the billed day range. */
@@ -853,6 +855,7 @@ export function buildInvoicePdfInput(params: BuildInvoicePdfInputParams): Invoic
   return {
     title: 'TAX INVOICE',
     irn,
+    signedQr: params.signedQr?.trim() || undefined,
     ...(customerTerms.length > 0 ? { termsOverride: customerTerms } : {}),
     company: {
       name: companyDefaults.name,
