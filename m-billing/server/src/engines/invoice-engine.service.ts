@@ -36,6 +36,7 @@ import {
   resolveAeraCeiling,
 } from '../utils/aera-ceiling.util';
 import { BillingAeraTariffService } from '../services/billing-aera-tariff.service';
+import { conditionalRoeForInvoiceCategory } from '../utils/billing-currency.util';
 import { EBC_COMMISSION_RULES } from '../utils/ebc-commission.util';
 import { isAdsFamilySourceType } from '../shared/ads-adhoc-tariff';
 import {
@@ -55,6 +56,7 @@ import {
   contractBillsBmeEquipment,
   cumulativeMonthlyFreeUnits,
   isBmeAdsEquipmentLabel,
+  isGpuAdsEquipmentLabel,
   isWchrSCombinedAdsService,
   isWheelchairAdsServiceCode,
   resolveAdsPricingFromContractRule,
@@ -187,6 +189,11 @@ export type InvoiceChargeContractLike = {
   concessionRatesOverrideStation?: boolean | null;
   conditionalCharges?: ContractConditionalChargesShape | null;
   cancellationWithinHours?: number | null;
+  /** Agreement ROE used instead of the billing-month rate for the named services. */
+  conditionalExchangeRates?: Array<{
+    rate?: number | null;
+    categories?: Array<string | null | undefined> | null;
+  }> | null;
   /** ADS compose re-checks these so stale prep cannot bill non-contract equipment. */
   adsBillingEnabled?: boolean;
   /** Off unless the contract clauses toggle is on. BME equipment is then omitted. */
@@ -265,6 +272,8 @@ export class InvoiceEngineService {
       documentDate,
       periodStart,
       options?.currencyFactorOverride,
+      contract,
+      preparationInvoiceCategory(records[0]?.sourceType),
     );
 
     const adsRecords = records.filter((r) => isAdsFamilySourceType(r.sourceType));
@@ -881,11 +890,17 @@ export class InvoiceEngineService {
     documentDate: Date,
     billingPeriodStart?: Date | null,
     currencyFactorOverride?: number,
+    contract?: InvoiceChargeContractLike,
+    invoiceCategory?: string | null,
   ): Promise<number> {
+    const customRate = this.resolveCustomConversionRate(records);
+    if (invoiceCategory === 'CUSTOM' && customRate != null && customRate > 0) return customRate;
+    // The agreement rate replaces the billing-month rate for the selected service.
+    const agreed = conditionalRoeForInvoiceCategory(contract, invoiceCategory);
+    if (agreed != null) return agreed;
     const partRate = Number(currencyFactorOverride);
     if (Number.isFinite(partRate) && partRate > 0) return partRate;
-    const override = this.resolveCustomConversionRate(records);
-    if (override != null && override > 0) return override;
+    if (customRate != null && customRate > 0) return customRate;
     if (currencyCode === 'INR') return 1;
     return this.currencyEngine.resolveFactor(
       ctx,
@@ -946,6 +961,8 @@ export class InvoiceEngineService {
       uom: string;
       used: number;
       effectiveFree: number;
+      /** Units of this line covered by a shared WCHR/WCHS/WCHC free count. */
+      sharedFree?: number;
       billedUnitPrice: number;
       equipmentServiceCode: string;
       pricingBasis: string;
@@ -971,6 +988,17 @@ export class InvoiceEngineService {
       dateKey: string;
     };
     const pending: PendingAdsUse[] = [];
+    const flightsWithNamedGpu = new Set<string>();
+    for (const rec of records) {
+      const snap = (rec.operationalSnapshot ?? {}) as Record<string, unknown>;
+      const label = String(snap.equipment_name ?? snap.equipment ?? snap.particular ?? '');
+      if (isGpuAdsEquipmentLabel(label) && !isBmeAdsEquipmentLabel(label)) {
+        flightsWithNamedGpu.add(adsInvoiceFlightKey(rec, snap));
+      }
+    }
+    // Same flight, same equipment, same clock times and remarks: one use.
+    // A second preparation row with those fields copied is not a second engagement.
+    const seenEngagements = new Set<string>();
 
     for (const rec of records) {
       const rateMatch = (rec.rateMatch ?? {}) as {
@@ -1024,9 +1052,14 @@ export class InvoiceEngineService {
           snap.abbr ??
           '',
       );
+      const soleGpuBme =
+        isGpuAdsEquipmentLabel(equipmentName, particular, snap.equipment) &&
+        isBmeAdsEquipmentLabel(equipmentName, particular, snap.equipment) &&
+        !flightsWithNamedGpu.has(adsInvoiceFlightKey(rec, snap));
       if (
         !contractBillsBmeEquipment(contract) &&
-        isBmeAdsEquipmentLabel(particular, equipmentName, rateMatch.serviceCode, snap.equipment)
+        isBmeAdsEquipmentLabel(particular, equipmentName, rateMatch.serviceCode, snap.equipment) &&
+        !soleGpuBme
       ) {
         continue;
       }
@@ -1066,6 +1099,11 @@ export class InvoiceEngineService {
       // Rate kept for one-off requests. Routine use on the flight is not billed.
       if (conditions.onRequestOnly) continue;
       const flightKey = adsInvoiceFlightKey(rec, snap);
+      const engagementKey = adsSameEngagementKey(flightKey, snap, equipmentName || particular);
+      if (engagementKey) {
+        if (seenEngagements.has(engagementKey)) continue;
+        seenEngagements.add(engagementKey);
+      }
       const dateKey = adsUseDateKey(rec, snap);
       // Wheelchairs of every category draw from one monthly pool.
       const poolKey =
@@ -1214,10 +1252,8 @@ export class InvoiceEngineService {
         liveAds.matched && liveAds.unitPrice != null && liveAds.unitPrice > 0
           ? liveAds.unitPrice
           : unitPrice;
-      const billedUnitPrice =
-        rowStandbyPercent != null
-          ? round2((listedUnitPrice * rowStandbyPercent) / 100)
-          : listedUnitPrice;
+      // Rate/Unit stays the contract rate. The standby percent is applied to the amount only.
+      const billedUnitPrice = listedUnitPrice;
       if (!(billedUnitPrice > 0) || !(used > 0)) continue;
 
       const combinedWheelchair = isWchrSCombinedAdsService(
@@ -1299,6 +1335,7 @@ export class InvoiceEngineService {
 
     // Earliest flights of the month take the monthly free pool first.
     applyMonthlyFreePools([...pending, ...poolOnlyUses]);
+    applySharedWheelchairAllowance(pending);
 
     // One free-of-charge allowance per flight per equipment. Extra units on that
     // flight (after the contract UOM) are chargeable at the rule's unit price.
@@ -1315,9 +1352,12 @@ export class InvoiceEngineService {
       if (!head) continue;
       const usedSum = rows.reduce((sum, row) => sum + row.used, 0);
       if (usedSum <= 0) continue;
-      let groupFree = head.poolKey
-        ? rows.reduce((sum, row) => sum + row.poolFree, 0)
-        : rows.reduce((max, row) => Math.max(max, row.effectiveFree), 0);
+      const sharedWheelchair = rows.every((row) => row.sharedFree != null);
+      let groupFree = sharedWheelchair
+        ? rows.reduce((sum, row) => sum + (row.sharedFree ?? 0), 0)
+        : head.poolKey
+          ? rows.reduce((sum, row) => sum + row.poolFree, 0)
+          : rows.reduce((max, row) => Math.max(max, row.effectiveFree), 0);
       let charged = toWholeAdsUnits(Math.max(0, usedSum - groupFree));
       if (rows.every((row) => row.bayFree)) {
         // Contract makes this equipment free at the bay the flight used.
@@ -1438,7 +1478,11 @@ export class InvoiceEngineService {
         bucket.equipmentServiceCode = chairParticular;
       }
 
-      const lineAmountExclTax = round2(bucket.effectiveUnitPrice * charged);
+      const standbyFactor =
+        bucket.standbyPercent != null && bucket.standbyPercent > 0 && bucket.standbyPercent < 100
+          ? bucket.standbyPercent / 100
+          : 1;
+      const lineAmountExclTax = round2(bucket.effectiveUnitPrice * charged * standbyFactor);
       const tax = await this.taxEngine.calculateLine(ctx, {
         lineAmountExclTax,
         serviceCode: bucket.serviceCode,
@@ -1476,6 +1520,7 @@ export class InvoiceEngineService {
           concessionFeePercent: bucket.feeConcessionPercent || undefined,
           concessionAppliedToUnitPrice: bucket.concessionAppliedToUnitPrice || undefined,
           standbyChargePercent: bucket.standbyPercent ?? undefined,
+          standbyListedRate: bucket.standbyPercent != null ? true : undefined,
           // The annexure prints these per-flight counts. Left out when a pooled
           // monthly count or a flight with no serial makes them unknown.
           chargedByFlight:
@@ -2324,10 +2369,22 @@ function applyCumulativeMonthlyPools(
   buckets: CumulativePoolBucket[],
   census: AirlineFlightCensus,
 ): void {
+  const wheelchairBuckets = buckets.filter(
+    (bucket) =>
+      bucket.cumulativeMonthly &&
+      bucket.cumulativeRule &&
+      isWheelchairAdsServiceCode(bucket.equipmentServiceCode),
+  );
+  const wheelchairFoc = wheelchairBuckets.map((bucket) => bucket.cumulativeRule?.freePerFlight ?? 0);
+  const wheelchairsShareFoc =
+    wheelchairFoc.length > 1 && wheelchairFoc.every((value) => value === wheelchairFoc[0]);
   const groups = new Map<string, CumulativePoolBucket[]>();
   for (const bucket of buckets) {
     if (!bucket.cumulativeMonthly || !bucket.cumulativeRule) continue;
-    const key = bucket.equipmentServiceCode.trim().toLowerCase();
+    const key =
+      wheelchairsShareFoc && isWheelchairAdsServiceCode(bucket.equipmentServiceCode)
+        ? 'wheelchair'
+        : bucket.equipmentServiceCode.trim().toLowerCase();
     const list = groups.get(key);
     if (list) list.push(bucket);
     else groups.set(key, [bucket]);
@@ -2352,6 +2409,42 @@ function applyCumulativeMonthlyPools(
     const carrier = ordered.find((bucket) => bucket.charged > 0) ?? ordered[0];
     for (const bucket of ordered) {
       bucket.freeAllowance = bucket === carrier ? free : 0;
+    }
+  }
+}
+
+/**
+ * When every wheelchair type on a flight has the same FOC, that many chairs
+ * are free in total. WCHR, WCHS and WCHC draw from the one count. Each type
+ * is still charged at its own price after the free count is used.
+ */
+function applySharedWheelchairAllowance(
+  rows: Array<{
+    particular: string;
+    equipmentServiceCode: string;
+    flightKey: string;
+    used: number;
+    effectiveFree: number;
+    poolKey: string;
+    sharedFree?: number;
+  }>,
+): void {
+  const byFlight = new Map<string, typeof rows>();
+  for (const row of rows) {
+    if (row.poolKey) continue;
+    if (!isWheelchairAdsServiceCode(row.particular, row.equipmentServiceCode)) continue;
+    const list = byFlight.get(row.flightKey);
+    if (list) list.push(row);
+    else byFlight.set(row.flightKey, [row]);
+  }
+  for (const list of byFlight.values()) {
+    const foc = list[0]?.effectiveFree ?? 0;
+    if (!list.every((row) => row.effectiveFree === foc)) continue;
+    let remaining = foc;
+    for (const row of list) {
+      const free = Math.min(row.used, remaining);
+      remaining -= free;
+      row.sharedFree = free;
     }
   }
 }
@@ -2442,6 +2535,27 @@ function staDateCandidates(fromYmd: string, toYmd: string): string[] {
     if (dmy) out.add(dmy);
   }
   return [...out];
+}
+
+/**
+ * Identical clock times and remarks on the same flight are one engagement.
+ * Returns null when the times are missing, so two undated lines stay separate.
+ */
+function adsSameEngagementKey(
+  flightKey: string,
+  snap: Record<string, unknown>,
+  equipmentName: string,
+): string | null {
+  const from = String(snap.fromTime ?? snap.from_time ?? '').trim();
+  const to = String(snap.toTime ?? snap.to_time ?? '').trim();
+  if (!from || !to) return null;
+  const remarks = String(snap.remarks ?? snap.Remarks ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+  const name = equipmentName.trim().replace(/\s+/g, ' ').toUpperCase();
+  if (!name) return null;
+  return `${flightKey}\u001f${name}\u001f${from}\u001f${to}\u001f${remarks}`;
 }
 
 /** One FHR flight. Several equipment lines on that flight share one free allowance. */

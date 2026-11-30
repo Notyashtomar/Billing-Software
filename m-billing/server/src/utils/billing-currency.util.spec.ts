@@ -1,5 +1,6 @@
 import {
   commercialCustomerCode,
+  conditionalRoeForInvoiceCategory,
   shouldApplyUsdRoeToLineAmounts,
 } from './billing-currency.util';
 
@@ -23,7 +24,29 @@ describe('commercialCustomerCode', () => {
   });
 });
 
-describe('shouldApplyUsdRoeToLineAmounts', () => {
+describe('conditionalRoeForInvoiceCategory', () => {
+  it('uses the agreement rate only for the selected service', () => {
+    const contract = {
+      conditionalExchangeRates: [{ rate: 89, categories: ['ADS'] }],
+    };
+    expect(conditionalRoeForInvoiceCategory(contract, 'ADS')).toBe(89);
+    expect(conditionalRoeForInvoiceCategory(contract, 'BHS')).toBeNull();
+    expect(conditionalRoeForInvoiceCategory(contract, 'ads')).toBe(89);
+  });
+
+  it('reads a fixed ROE written in the contract clauses', () => {
+    const contract = {
+      clauses: [
+        {
+          body: 'It is also agreed the USD ROE be fixed at INR 89/USD.',
+          appliesTo: ['all'],
+        },
+      ],
+    };
+    expect(conditionalRoeForInvoiceCategory(contract, 'ADS')).toBe(89);
+    expect(conditionalRoeForInvoiceCategory(contract, 'BHS')).toBe(89);
+  });
+});
   it('skips ROE division for USD-native prep rows', () => {
     expect(
       shouldApplyUsdRoeToLineAmounts('USD', 'BHS', [

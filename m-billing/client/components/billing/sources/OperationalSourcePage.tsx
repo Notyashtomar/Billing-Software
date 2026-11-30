@@ -1263,6 +1263,26 @@ export function OperationalSourcePage({ api, config }: Props) {
     rafEquipmentFilters,
   ]);
 
+  // A palette change rebuilds engagement / charged options. A value left over
+  // from the previous options still filters every row while the dropdown shows All.
+  useEffect(() => {
+    if (config.fetchMethod !== 'listAds' && config.fetchMethod !== 'listRaf') return;
+    setColumnFilters((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      (Object.keys(next) as TableColumnFilterKey[]).forEach((key) => {
+        const value = next[key];
+        if (!value) return;
+        const options = columnFilterOptions[key];
+        if (options.length > 0 && !options.includes(value)) {
+          next[key] = '';
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [columnFilterOptions, config.fetchMethod, setColumnFilters]);
+
   const sourceRows = useMemo(() => {
     if (config.fetchMethod !== 'listScheduledFlights') {
       return flightDomFilteredRows;

@@ -127,7 +127,8 @@ export function indexAdsMisRateSamples(rows: FhrAdsMappedRow[]): FhrAdsMappedRow
     if (!customerCode) continue;
     const label = adsMisMappedLabel(row);
     const ac = String(row.operationalData?.aircraftType ?? row.operationalData?.TypeCraft ?? '');
-    const key = adsMisRateIndexKey(customerCode, label, ac, adsMappedRowIsBme(row));
+    const sole = row.operationalData?.billSoleGpuBme === true ? '|SOLE' : '';
+    const key = adsMisRateIndexKey(customerCode, label, ac, adsMappedRowIsBme(row)) + sole;
     if (!unique.has(key)) unique.set(key, row);
   }
   return [...unique.values()];
@@ -163,7 +164,7 @@ export function adsMisRateMap(
           sample.operationalData?.aircraftType ?? sample.operationalData?.TypeCraft ?? '',
         ),
         adsMappedRowIsBme(sample),
-      ),
+      ) + (sample.operationalData?.billSoleGpuBme === true ? '|SOLE' : ''),
       rate,
     );
   }
@@ -178,12 +179,13 @@ export function applyIndexedAdsRatesToUsage(
     const customerCode = String(row.customerCode ?? row.operationalData?.customerCode ?? '')
       .trim()
       .toUpperCase();
-    const key = adsMisRateIndexKey(
-      customerCode,
-      adsMisMappedLabel(row),
-      String(row.operationalData?.aircraftType ?? row.operationalData?.TypeCraft ?? ''),
-      adsMappedRowIsBme(row),
-    );
+    const key =
+      adsMisRateIndexKey(
+        customerCode,
+        adsMisMappedLabel(row),
+        String(row.operationalData?.aircraftType ?? row.operationalData?.TypeCraft ?? ''),
+        adsMappedRowIsBme(row),
+      ) + (row.operationalData?.billSoleGpuBme === true ? '|SOLE' : '');
     return applyIndexedAdsRates(row, rateByKey.get(key));
   });
 }
@@ -218,7 +220,10 @@ export function applyIndexedAdsRates(
         rateRow?.operationalData?.customerName ??
         usage.customerCode,
       adsUsedUnits: used,
-      adsParticular: adsMisMappedLabel(usage),
+      adsParticular:
+        snap.billSoleGpuBme === true && rateRow?.rateMatch?.particular
+          ? String(rateRow.rateMatch.particular)
+          : adsMisMappedLabel(usage),
     },
     billingEligibility: rateRow?.billingEligibility ?? { eligible: true },
     contractMatch: rateRow?.contractMatch ?? { matched: false },

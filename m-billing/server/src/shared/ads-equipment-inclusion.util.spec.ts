@@ -499,6 +499,88 @@ describe('ads-equipment-inclusion.util', () => {
     ).toBe(8);
   });
 
+  it('treats motorized step-ladder names as one equipment and keeps towable separate', () => {
+    expect(
+      adsEquipmentLabelsMatch(
+        'Motorized Passenger Step Ladder',
+        'Pax Step Ladder (remote bay) Motorized - Narrow Body',
+      ),
+    ).toBe(true);
+    expect(
+      adsEquipmentLabelsMatch(
+        'MPSL',
+        'Pax Step Ladder (remote bay) Motorized - Wide Body',
+      ),
+    ).toBe(true);
+    expect(
+      adsEquipmentLabelsMatch(
+        'Passenger Step Ladder Towable',
+        'Pax Step Ladder (remote bay) Motorized - Narrow Body',
+      ),
+    ).toBe(false);
+    expect(
+      adsEquipmentLabelsMatch('Pax Step Ladder', 'Motorized Passenger Step Ladder'),
+    ).toBe(true);
+    expect(adsEquipmentLabelsMatch('Passenger Coach', 'PAX Coach')).toBe(true);
+    expect(adsEquipmentLabelsMatch('Passenger Coach', 'Crew Coach')).toBe(false);
+  });
+
+  it('prices Kuwait motorized step ladder from the narrow-body clause on an A321', () => {
+    const priced = resolveAdsPricingFromContractRule(
+      {
+        adsBillingEnabled: true,
+        aircraftTypes: ['A321', 'A330'],
+        adsEquipmentRules: [
+          {
+            serviceCode: 'Pax Step Ladder (remote bay) Motorized - Narrow Body',
+            unitPriceUSD: 120,
+            uom: 'Per Flight',
+            freePerFlight: 1,
+          },
+          {
+            serviceCode: 'Pax Step Ladder (remote bay) Motorized - Wide Body',
+            unitPriceUSD: 180,
+            uom: 'Per Flight',
+            freePerFlight: 1,
+          },
+          {
+            serviceCode: 'Pax Step Ladder (remote bay) Towable',
+            unitPriceUSD: 50,
+            uom: 'Per Turnaround',
+          },
+        ],
+      },
+      {
+        equipmentName: 'Motorized Passenger Step Ladder',
+        aircraftType: 'A321-200',
+        billingCurrency: 'USD',
+      },
+    );
+    expect(priced.matched).toBe(true);
+    expect(priced.serviceCode).toBe('Pax Step Ladder (remote bay) Motorized - Narrow Body');
+    expect(priced.unitPrice).toBe(120);
+    expect(priced.uom).toBe('Per Flight');
+    expect(priced.freePerFlight).toBe(1);
+
+    const wide = resolveAdsPricingFromContractRule(
+      {
+        adsEquipmentRules: [
+          {
+            serviceCode: 'Pax Step Ladder (remote bay) Motorized - Wide Body',
+            unitPriceUSD: 14163,
+            uom: 'Per Flight',
+          },
+        ],
+      },
+      {
+        equipmentName: 'Motorized Passenger Step Ladder',
+        aircraftType: 'A321-200',
+        billingCurrency: 'USD',
+      },
+    );
+    expect(wide.matched).toBe(false);
+  });
+
   it('recognises BME equipment labels and keeps the toggle off unless explicitly true', () => {
     expect(isBmeAdsEquipmentLabel('Ground Power Unit (BME)')).toBe(true);
     expect(isBmeAdsEquipmentLabel('Air Conditioner Unit (BME)')).toBe(true);

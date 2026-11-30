@@ -48,10 +48,6 @@ export function ContractAircraftTypePicker({
     () => new Set(selected.map((v) => v.trim().toUpperCase()).filter(Boolean)),
     [selected],
   );
-  const contextualSet = useMemo(
-    () => new Set(options.map((v) => v.trim().toUpperCase()).filter(Boolean)),
-    [options],
-  );
 
   const combinedOptions = useMemo(() => {
     const set = new Set<string>();
@@ -64,13 +60,26 @@ export function ContractAircraftTypePicker({
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [options, selected]);
 
+  const typedCode = manualDraft.trim().toUpperCase();
   const advanceComboOptions = useMemo((): SearchableComboOption[] => {
-    return advanceCatalog.map((aircraft) => ({
+    const catalogOptions = advanceCatalog.map((aircraft) => ({
       id: aircraft,
       label: aircraft,
       searchIndex: aircraft,
     }));
-  }, [advanceCatalog]);
+    if (!typedCode) return catalogOptions;
+    const alreadyListed = catalogOptions.some((option) => option.label.toUpperCase() === typedCode);
+    if (alreadyListed) return catalogOptions;
+    return [
+      {
+        id: `manual:${typedCode}`,
+        label: typedCode,
+        description: 'Add type',
+        searchIndex: typedCode,
+      },
+      ...catalogOptions,
+    ];
+  }, [advanceCatalog, typedCode]);
 
   const canLoad = Boolean(customerCode?.trim() && validFrom && validTo && validFrom <= validTo);
 
@@ -240,7 +249,7 @@ export function ContractAircraftTypePicker({
                 onKeyDown: (event) => {
                   if (event.key !== 'Enter') return;
                   event.preventDefault();
-                  addManualType(manualDraft);
+                  addManualType((event.currentTarget as HTMLInputElement).value);
                 },
               }}
               listPanelClassName="max-h-60 overflow-y-auto"
@@ -248,37 +257,35 @@ export function ContractAircraftTypePicker({
           </div>
           <button
             type="button"
-            disabled={disabled || !manualDraft.trim()}
+            disabled={disabled || !typedCode}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => addManualType(manualDraft)}
-            className="shrink-0 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            onClick={() => addManualType(typedCode)}
+            className="shrink-0 rounded-lg border border-[color:var(--billing-accent)] bg-[color:var(--billing-accent)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
           >
             Add type
           </button>
         </div>
       </div>
 
-      {selected.filter((value) => !contextualSet.has(value.toUpperCase())).length > 0 ? (
+      {selected.length > 0 ? (
         <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-3">
           <p className="mb-2 text-xs font-medium text-gray-600">
-            Also selected (Advance catalog &amp; manual)
+            Selected aircraft
           </p>
           <div className="flex flex-wrap gap-2">
-            {selected
-              .filter((value) => !contextualSet.has(value.toUpperCase()))
-              .map((aircraftType) => (
-                <label
-                  key={aircraftType}
-                  className="inline-flex items-center gap-2 rounded-md border border-[color:var(--billing-accent-border)] bg-[color:var(--billing-accent-soft)] px-2.5 py-1.5 text-sm"
-                >
-                  <Checkbox
-                    checked
-                    disabled={disabled}
-                    onCheckedChange={(value) => toggle(aircraftType, value === true)}
-                  />
-                  <span>{aircraftType}</span>
-                </label>
-              ))}
+            {normalizeTypes(selected).map((aircraftType) => (
+              <label
+                key={aircraftType}
+                className="inline-flex items-center gap-2 rounded-md border border-[color:var(--billing-accent-border)] bg-[color:var(--billing-accent-soft)] px-2.5 py-1.5 text-sm"
+              >
+                <Checkbox
+                  checked
+                  disabled={disabled}
+                  onCheckedChange={(value) => toggle(aircraftType, value === true)}
+                />
+                <span>{aircraftType}</span>
+              </label>
+            ))}
           </div>
         </div>
       ) : null}

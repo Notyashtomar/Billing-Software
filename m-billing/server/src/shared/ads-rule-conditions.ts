@@ -50,7 +50,11 @@ export function adsRulesNeedFlightContext(
 
 /** Flight report remark says the equipment was kept on standby. */
 export function isAdsStandbyRemark(remarks: unknown): boolean {
-  return /\bstand\s*-?\s*by\b|\bstby\b/i.test(String(remarks ?? ''));
+  const text = String(remarks ?? '');
+  if (!/\bstand\s*-?\s*by\b|\bstby\b/i.test(text)) return false;
+  // Waiting for a tow, an ATC release, or a cancelled departure is not standby mode.
+  if (/\batc\b|a\/c\s*tow|aircraft\s*tow|\bdep(?:arture)?\s+cancell/i.test(text)) return false;
+  return true;
 }
 
 /** Pushback names on the flight report and on the contract. */

@@ -304,6 +304,52 @@ describe('buildInvoicePdfInput — flight category', () => {
     expect(input.lines[0]?.description).toBe('GPU-NB');
   });
 
+  it('prints the contract rate for standby equipment and keeps the reduced amount', () => {
+    const older = buildInvoicePdfInput({
+      header: { ...header, invoiceCategory: 'ADS', currencyCode: 'USD' },
+      lines: [
+        {
+          ...bhsLine({ chargedQuantity: 2, particular: 'Push Back-Narrow Body' }),
+          serviceCode: 'ADS',
+          description: 'Push Back-Narrow Body [50% stand by charged]',
+          sourceType: 'ads',
+          quantity: 2,
+          unitPrice: 70,
+          lineAmountExclTax: 140,
+          sourceRef: {
+            ...(bhsLine({ chargedQuantity: 2 }).sourceRef ?? {}),
+            chargedQuantity: 2,
+            standbyChargePercent: 50,
+          },
+        },
+      ],
+    });
+    expect(older.lines[0]?.unitPrice).toBe(140);
+    expect(older.lines[0]?.amount).toBe(140);
+
+    const listed = buildInvoicePdfInput({
+      header: { ...header, invoiceCategory: 'ADS', currencyCode: 'USD' },
+      lines: [
+        {
+          ...bhsLine({ chargedQuantity: 1, particular: 'Ground Power Unit-140 KV' }),
+          serviceCode: 'ADS',
+          description: 'Ground Power Unit-140 KV [50% stand by charged]',
+          sourceType: 'ads',
+          quantity: 1,
+          unitPrice: 140,
+          lineAmountExclTax: 70,
+          sourceRef: {
+            chargedQuantity: 1,
+            standbyChargePercent: 50,
+            standbyListedRate: true,
+          },
+        },
+      ],
+    });
+    expect(listed.lines[0]?.unitPrice).toBe(140);
+    expect(listed.lines[0]?.amount).toBe(70);
+  });
+
   it('uses RAF as header and line service code with cleaning particular description', () => {
     const input = buildInvoicePdfInput({
       header: { ...header, invoiceCategory: 'RAF' },
