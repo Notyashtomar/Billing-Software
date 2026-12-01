@@ -63,6 +63,7 @@ import {
 import {
   isAdsFamilySourceType,
 } from '../../shared/ads-adhoc-tariff';
+import { pushbackNotChargeable } from '../../shared/ads-rule-conditions';
 import {
   capTurnaroundCrewCoachUsedUnits,
   computeAdsUsedUnits,
@@ -660,6 +661,20 @@ export class BillingSourceEnrichmentService {
     rateCard: (BillingRateCard & { _id?: unknown }) | null,
     uom?: string | null,
   ): number {
+    if (
+      pushbackNotChargeable({
+        labels: [
+          operationalData.equipment,
+          operationalData.particular,
+          operationalData.equipment_name,
+          operationalData.equipmentName,
+        ],
+        equipmentRemarks: operationalData.remarks ?? operationalData.Remarks,
+        flightRemarks: operationalData.flightRemarks,
+      })
+    ) {
+      return 0;
+    }
     const fromQty = Number(operationalData.qty);
     const fromChargeable = Number(operationalData.chargeableUnits);
     const qty =
@@ -949,7 +964,9 @@ export class BillingSourceEnrichmentService {
           input.operationalData.equipmentName,
           input.operationalData.equipment,
           input.serviceCode,
-        ) && !contractBillsBmeEquipment(rulesContract);
+        ) &&
+        !contractBillsBmeEquipment(rulesContract) &&
+        input.operationalData.billSoleGpuBme !== true;
       const adsContractEnabled = Boolean(
         rulesContract &&
           ((rulesContract as { adsEquipmentRules?: unknown[] }).adsEquipmentRules?.length ??
@@ -1349,6 +1366,15 @@ export class BillingSourceEnrichmentService {
       !adsNotBillable &&
       Boolean(customerCode) &&
       Boolean(input.sourceRef.serialNo || input.sourceRef.usageRowId);
+
+    if (
+      input.operationalData.billSoleGpuBme === true &&
+      billedParticular &&
+      billedParticular !== particular
+    ) {
+      input.operationalData.adsParticular = billedParticular;
+      input.operationalData.particular = billedParticular;
+    }
 
     return {
       sourceType: input.sourceType,

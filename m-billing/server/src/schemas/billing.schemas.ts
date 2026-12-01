@@ -361,6 +361,18 @@ export class BillingContract {
   @Prop({ type: [String], default: [] })
   inrUsdInvoiceCategories?: string[];
 
+  /** Agreement ROE used instead of the billing-month rate for the selected services. */
+  @Prop({
+    type: [
+      {
+        rate: { type: Number, required: true },
+        categories: { type: [String], default: [] },
+      },
+    ],
+    default: [],
+  })
+  conditionalExchangeRates?: Array<{ rate: number; categories: string[] }>;
+
   @Prop()
   bhsConcessionNote?: string;
 
@@ -1327,6 +1339,30 @@ export class BillingInvoiceHeader {
   /** Set when the user regenerates the invoice. Printed beside the invoice date. */
   @Prop()
   generatedAt?: Date;
+
+  /** Invoice Registration Number returned by the GST e-invoice portal. */
+  @Prop()
+  gstIrn?: string;
+
+  @Prop()
+  gstAckNo?: string;
+
+  @Prop()
+  gstAckDate?: string;
+
+  /** Signed QR payload from the portal. Printed on the invoice and scanned by GST apps. */
+  @Prop()
+  gstSignedQr?: string;
+
+  /** Buyer legal name and status returned by the GSTIN lookup. */
+  @Prop()
+  gstBuyerLegalName?: string;
+
+  @Prop()
+  gstBuyerStatus?: string;
+
+  @Prop()
+  gstVerifiedAt?: Date;
 
   @Prop()
   dueDate?: Date;

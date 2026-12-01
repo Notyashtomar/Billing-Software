@@ -10,6 +10,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { normalizeAdditionalCustomerInherit } from '../utils/additional-customer-inherit.util';
+import { sanitizeConditionalExchangeRates } from '../utils/billing-currency.util';
 import {
   BillingContract,
   BillingContractDocument,
@@ -244,6 +245,7 @@ export class BillingContractsService {
           inrUsdInvoiceCategories: dto.inrUsdInvoiceEnabled
             ? (dto.inrUsdInvoiceCategories ?? [])
             : [],
+          conditionalExchangeRates: sanitizeConditionalExchangeRates(dto.conditionalExchangeRates),
           adsEquipmentRules: sanitizeContractAdsRules(dto.adsEquipmentRules),
           bhsVolumeSchedules: sanitizeBhsVolumeSchedules(dto.bhsVolumeSchedules),
           fortnightBillingEnabled: fortnightBilling.enabled,
@@ -424,6 +426,10 @@ export class BillingContractsService {
     }
     if (dto.inrUsdInvoiceCategories !== undefined && doc.inrUsdInvoiceEnabled) {
       doc.inrUsdInvoiceCategories = dto.inrUsdInvoiceCategories;
+    }
+    if (dto.conditionalExchangeRates !== undefined) {
+      doc.conditionalExchangeRates = sanitizeConditionalExchangeRates(dto.conditionalExchangeRates);
+      doc.markModified('conditionalExchangeRates');
     }
     if (dto.adsEquipmentRules !== undefined) {
       doc.adsEquipmentRules = sanitizeContractAdsRules(dto.adsEquipmentRules);

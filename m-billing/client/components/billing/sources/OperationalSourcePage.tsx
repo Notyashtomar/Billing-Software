@@ -18,6 +18,7 @@ import {
 import { SetDefaultBillingMonthButton } from '../SetDefaultBillingMonthButton';
 import { BillingDataTable } from '../BillingDataTable';
 import { BillingTableHeaderFilter } from '../BillingTableHeaderFilter';
+import { AdsRemarksCheckPanel } from './AdsRemarksCheckPanel';
 import { BillingAdsBriefStatsBar } from './BillingAdsBriefStatsBar';
 import { BillingRafEquipmentPaletteBar } from './BillingRafEquipmentPaletteBar';
 import { BillingScheduledFlightsStatsBar } from './BillingScheduledFlightsStatsBar';
@@ -1262,6 +1263,26 @@ export function OperationalSourcePage({ api, config }: Props) {
     rafEquipmentFilters,
   ]);
 
+  // A palette change rebuilds engagement / charged options. A value left over
+  // from the previous options still filters every row while the dropdown shows All.
+  useEffect(() => {
+    if (config.fetchMethod !== 'listAds' && config.fetchMethod !== 'listRaf') return;
+    setColumnFilters((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      (Object.keys(next) as TableColumnFilterKey[]).forEach((key) => {
+        const value = next[key];
+        if (!value) return;
+        const options = columnFilterOptions[key];
+        if (options.length > 0 && !options.includes(value)) {
+          next[key] = '';
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [columnFilterOptions, config.fetchMethod, setColumnFilters]);
+
   const sourceRows = useMemo(() => {
     if (config.fetchMethod !== 'listScheduledFlights') {
       return flightDomFilteredRows;
@@ -1569,6 +1590,7 @@ export function OperationalSourcePage({ api, config }: Props) {
   const isRaf = config.fetchMethod === 'listRaf';
   const isMaas = config.fetchMethod === 'listMaas';
   const isEbc = config.fetchMethod === 'listEbcBilling';
+  const [remarksOpen, setRemarksOpen] = useState(false);
 
   const maasStats = useMemo(() => {
     if (!isMaas) return null;
@@ -2147,6 +2169,21 @@ export function OperationalSourcePage({ api, config }: Props) {
             {isAds && searchSubmitted ? (
               <button
                 type="button"
+                disabled={selectedCount === 0}
+                onClick={() => setRemarksOpen(true)}
+                title={
+                  selectedCount === 0
+                    ? 'Select one or more flights to read their equipment remarks'
+                    : `Show remarks for ${selectedCount} selected flight${selectedCount === 1 ? '' : 's'}`
+                }
+                className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-40"
+              >
+                Check remarks
+              </button>
+            ) : null}
+            {isAds && searchSubmitted ? (
+              <button
+                type="button"
                 disabled={exportingExcel || loading || rows.length === 0}
                 onClick={() => void handleExportAdsExcel()}
                 className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-40"
@@ -2157,6 +2194,15 @@ export function OperationalSourcePage({ api, config }: Props) {
           </div>
         }
       />
+
+      {isAds && remarksOpen ? (
+        <AdsRemarksCheckPanel
+          flights={rows.filter((row) => selected.has(rowKey(row)))}
+          linesByFlightKey={adsLinesByFlightKey}
+          flightKey={rowKey}
+          onClose={() => setRemarksOpen(false)}
+        />
+      ) : null}
 
       {exportExcelMsg ? (
         <div

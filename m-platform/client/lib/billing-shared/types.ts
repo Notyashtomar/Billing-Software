@@ -375,6 +375,8 @@ export interface BillingContract {
   /** USD invoices for the selected categories print an INR column beside USD. */
   inrUsdInvoiceEnabled?: boolean;
   inrUsdInvoiceCategories?: string[];
+  /** Agreement ROE used instead of the billing-month rate for the selected services. */
+  conditionalExchangeRates?: Array<{ rate: number; categories: string[] }>;
   /** Per-equipment ADS free allowance and unit rates (synced to rate cards). */
   adsEquipmentRules?: BillingContractAdsEquipmentRule[];
   /** Uploaded signed contract PDF (base64) for preview/download. */
@@ -724,6 +726,11 @@ export interface BillingInvoiceHeader {
   billingPeriodLabel?: string;
   /** Invoice family: BHS | ADS | RAF | MAAS | CUSTOM | OTHER */
   invoiceCategory?: string;
+  /** IRN and buyer details returned by the GST e-invoice portal. */
+  gstIrn?: string;
+  gstAckNo?: string;
+  gstBuyerLegalName?: string;
+  gstBuyerStatus?: string;
   /** True when a line bills above the AERA ceiling for its aircraft code and FY. */
   aeraCeilingExceeded?: boolean;
   aeraCeilingExceededLines?: number[];

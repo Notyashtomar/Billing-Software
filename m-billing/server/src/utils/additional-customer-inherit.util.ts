@@ -34,6 +34,7 @@ type InheritContract = {
   fortnightBillingEnabled?: boolean;
   fortnightBillingMonthRates?: unknown;
   fortnightBillingRanges?: Array<{ exchangeRatePerUsd?: number }>;
+  conditionalExchangeRates?: unknown;
 };
 
 const EMPTY_FLAGS = {
@@ -134,6 +135,7 @@ export function shapeContractForAdditionalCustomer<T extends InheritContract>(
     shaped.fortnightBillingEnabled = false;
   }
   if (!flags.conversionRates) {
+    shaped.conditionalExchangeRates = [];
     shaped.fortnightBillingMonthRates = [];
     if (Array.isArray(shaped.fortnightBillingRanges)) {
       shaped.fortnightBillingRanges = shaped.fortnightBillingRanges.map((range) => ({

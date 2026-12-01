@@ -7,6 +7,7 @@ import {
   SYSTEM_DEFAULT_BILLING_MONTH,
   billingPeriodOverlaps,
   isDelhiStation,
+  monthBoundsFromYearMonth,
   readStoredDefaultBillingMonth,
   resolveDefaultBillingPeriod,
   readLoginStationCode,
@@ -403,7 +404,14 @@ function InvoiceCalculationDetails({
                 line.lineDiscountPercent && line.lineDiscountPercent > 0
                   ? 1 - line.lineDiscountPercent / 100
                   : 1;
-              const computedExcl = line.quantity * line.unitPrice * discountFactor;
+              const standbyPercent = Number(line.sourceRef?.standbyChargePercent);
+              const standbyFactor =
+                line.sourceRef?.standbyListedRate === true &&
+                standbyPercent > 0 &&
+                standbyPercent < 100
+                  ? standbyPercent / 100
+                  : 1;
+              const computedExcl = line.quantity * line.unitPrice * discountFactor * standbyFactor;
               return (
                 <tr key={line.lineNo}>
                   {canSeparateAds ? (
@@ -435,6 +443,7 @@ function InvoiceCalculationDetails({
                   <td className="px-2 py-2 align-top text-[11px] text-gray-700">
                     Amount = Qty({line.quantity}) ×{' '}
                     <InvoiceRatePathHover line={line} currency={currency} />
+                    {standbyFactor < 1 ? ` × ${standbyPercent}% stand by` : ''}
                     {line.lineDiscountPercent && line.lineDiscountPercent > 0
                       ? ` × (1 - ${line.lineDiscountPercent.toFixed(2)}%)`
                       : ''}
@@ -891,12 +900,26 @@ export function InvoiceDraftsPage({ api }: Props) {
     setAirlineSearch('');
   };
 
+  /** `YYYY-MM` when From/To cover exactly one calendar month, otherwise blank. */
+  const selectedPeriodMonth = (() => {
+    if (!/^\d{4}-\d{2}/.test(periodFrom)) return '';
+    const month = periodFrom.slice(0, 7);
+    const bounds = monthBoundsFromYearMonth(month);
+    return bounds && bounds.from === periodFrom && bounds.to === periodTo ? month : '';
+  })();
+
   const openCategory = (category: DraftInvoiceCategory) => {
     setSelectedCategory(category);
-    setSelectedMonthKey(null);
     setSelectedAirlineKey(null);
     clearAirlineSearch();
     clearSelection();
+    // The page month already picks the period, so skip the billing-months step.
+    if (selectedPeriodMonth) {
+      setSelectedMonthKey(selectedPeriodMonth);
+      setNavLevel('airlines');
+      return;
+    }
+    setSelectedMonthKey(null);
     setNavLevel('months');
   };
 
@@ -1145,6 +1168,24 @@ export function InvoiceDraftsPage({ api }: Props) {
               onSubmit={(event) => event.preventDefault()}
               aria-label="Billing period filter"
             >
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
+                <span className="whitespace-nowrap">Month</span>
+                <input
+                  type="month"
+                  min="2000-01"
+                  max="2100-12"
+                  value={selectedPeriodMonth}
+                  onChange={(e) => {
+                    const range = monthBoundsFromYearMonth(e.target.value);
+                    if (!range) return;
+                    setPeriodFrom(range.from);
+                    setPeriodTo(range.to);
+                  }}
+                  title="Show invoices for this billing month (does not change the saved default month)"
+                  aria-label="Billing month to show"
+                  className={`${billingUi.input} h-9 w-[10.5rem] px-2.5 py-1 text-xs sm:text-sm`}
+                />
+              </label>
               <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
                 <span className="whitespace-nowrap">From</span>
                 <input
@@ -1652,11 +1693,18 @@ export function InvoiceDraftsPage({ api }: Props) {
       ) : navLevel === 'airlines' && selectedMonth ? (
         <section aria-label={`${selectedMonth.label} airlines`}>
           <DraftTrail
-            items={[
-              { label: 'Categories', onClick: backToCategories },
-              { label: selectedCategory ?? '', onClick: backToMonths },
-              { label: selectedMonth.label },
-            ]}
+            items={
+              selectedPeriodMonth
+                ? [
+                    { label: 'Categories', onClick: backToCategories },
+                    { label: selectedCategory ?? '' },
+                  ]
+                : [
+                    { label: 'Categories', onClick: backToCategories },
+                    { label: selectedCategory ?? '', onClick: backToMonths },
+                    { label: selectedMonth.label },
+                  ]
+            }
           />
           <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0">
@@ -1802,7 +1850,7 @@ export function InvoiceDraftsPage({ api }: Props) {
                     <article
                       key={airline.key}
                       role="listitem"
-                      className={`${draftTileEnterClass(index)} flex flex-col gap-3 px-4 py-3.5 transition-colors duration-150 sm:grid sm:grid-cols-[2rem_minmax(0,1.6fr)_8.5rem_11.5rem_7.5rem] sm:items-center sm:gap-4 ${
+                      className={`${draftTileEnterClass(index)} flex flex-col gap-2 px-4 py-2 transition-colors duration-150 sm:grid sm:grid-cols-[2rem_minmax(0,1.6fr)_8.5rem_11.5rem_7.5rem] sm:items-center sm:gap-4 ${
                         highlighted
                           ? 'bg-[color:var(--billing-info-soft)]'
                           : 'hover:bg-[color:var(--billing-primary-soft)]'
@@ -1831,28 +1879,21 @@ export function InvoiceDraftsPage({ api }: Props) {
                       <button
                         type="button"
                         onClick={() => openAirline(airline.key)}
-                        className={`group flex min-w-0 items-center gap-3.5 rounded-[var(--billing-radius)] text-left ${draftFocusRing}`}
+                        className={`group flex min-w-0 items-baseline gap-2 rounded-[var(--billing-radius)] text-left ${draftFocusRing}`}
                       >
-                        <span className={draftMonogramClass}>{airline.code.slice(0, 2)}</span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="truncate text-[15px] font-semibold tracking-tight text-[color:var(--billing-heading)]">
-                              {airline.name && airline.name !== airline.code ? airline.name : airline.code}
-                            </h3>
-                            {highlighted ? (
-                              <span className="hidden text-[11px] font-medium tabular-nums text-[color:var(--billing-info)] sm:inline">
-                                {selectedCount}/{airlineIds.length} selected
-                              </span>
-                            ) : null}
-                          </div>
-                          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[color:var(--billing-text-muted)]">
-                            <span className="font-mono font-medium uppercase tracking-wide text-[color:var(--billing-text-secondary)]">
-                              {airline.code}
-                            </span>
-                            <span aria-hidden>·</span>
-                            <span>{selectedCategory} drafts</span>
-                          </p>
-                        </div>
+                        <h3 className="truncate text-sm font-semibold tracking-tight text-[color:var(--billing-heading)]">
+                          {airline.name && airline.name !== airline.code ? airline.name : airline.code}
+                        </h3>
+                        {airline.name && airline.name !== airline.code ? (
+                          <span className="shrink-0 font-mono text-xs font-semibold uppercase tracking-wide text-[color:var(--billing-text-secondary)]">
+                            {airline.code}
+                          </span>
+                        ) : null}
+                        {highlighted ? (
+                          <span className="hidden shrink-0 text-[11px] font-medium tabular-nums text-[color:var(--billing-info)] sm:inline">
+                            {selectedCount}/{airlineIds.length} selected
+                          </span>
+                        ) : null}
                       </button>
 
                       <div className="hidden sm:block">
@@ -1902,12 +1943,20 @@ export function InvoiceDraftsPage({ api }: Props) {
       ) : selectedAirline && selectedMonth ? (
         <section aria-label={`${selectedAirline.code} invoices`}>
           <DraftTrail
-            items={[
-              { label: 'Categories', onClick: backToCategories },
-              { label: selectedCategory ?? '', onClick: backToMonths },
-              { label: selectedMonth.label, onClick: backToAirlines },
-              { label: selectedAirline.code },
-            ]}
+            items={
+              selectedPeriodMonth
+                ? [
+                    { label: 'Categories', onClick: backToCategories },
+                    { label: selectedCategory ?? '', onClick: backToAirlines },
+                    { label: selectedAirline.code },
+                  ]
+                : [
+                    { label: 'Categories', onClick: backToCategories },
+                    { label: selectedCategory ?? '', onClick: backToMonths },
+                    { label: selectedMonth.label, onClick: backToAirlines },
+                    { label: selectedAirline.code },
+                  ]
+            }
           />
           <div className={`${billingUi.card} mb-3 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between`}>
             <div className="flex min-w-0 items-center gap-3">
@@ -3039,6 +3088,7 @@ export function InvoiceDetailPage({ api, id }: Props & { id: string }) {
   const [settingUsdReceivable, setSettingUsdReceivable] = useState(false);
   const [settingInrReceivable, setSettingInrReceivable] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [gstChecking, setGstChecking] = useState(false);
   const [separateAdsLineNos, setSeparateAdsLineNos] = useState<Set<number>>(new Set());
   const [splittingAds, setSplittingAds] = useState(false);
   const [openingAnnexure, setOpeningAnnexure] = useState(false);
@@ -3252,6 +3302,27 @@ export function InvoiceDetailPage({ api, id }: Props & { id: string }) {
     }
   };
 
+  const handleGstVerification = async () => {
+    if (!header) return;
+    setGstChecking(true);
+    setMsg('');
+    try {
+      const res = await api.verifyInvoiceGst(id);
+      const data = (res as { data?: { legalName?: string; status?: string; irn?: string; irnError?: string } }).data;
+      await reload();
+      const verified = data?.legalName
+        ? `GSTIN verified: ${data.legalName}${data.status ? ` (${data.status})` : ''}.`
+        : 'GSTIN verified.';
+      const irn = data?.irn ? ` IRN ${data.irn} is printed on the invoice with the signed QR code.` : '';
+      const problem = data?.irnError ? ` ${data.irnError}` : '';
+      setMsg(`${verified}${irn}${problem}`.trim());
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'GST verification failed');
+    } finally {
+      setGstChecking(false);
+    }
+  };
+
   const handleRegenerateInvoice = async () => {
     if (!header) return;
     setRegenerating(true);
@@ -3283,7 +3354,7 @@ export function InvoiceDetailPage({ api, id }: Props & { id: string }) {
         factor != null && Number.isFinite(Number(factor))
           ? ` ROE is now ${Number(factor).toFixed(4)}${
               header.currencyCode === 'USD' ? ' (USD line amounts updated)' : ''
-            }.`
+            }. A conditional ROE for this service replaces the billing-month rate.`
           : '';
       setMsg(
         canRecomputeFromPrep
@@ -3460,6 +3531,15 @@ export function InvoiceDetailPage({ api, id }: Props & { id: string }) {
                   disabledTitle={rafPdfHint}
                   onView={() => void handleViewPdf()}
                 />
+                <button
+                  type="button"
+                  disabled={gstChecking}
+                  onClick={() => void handleGstVerification()}
+                  title="Verify this airline's GSTIN on the GST e-invoice portal and register the IRN"
+                  className="rounded-lg border border-emerald-700 bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-40"
+                >
+                  {gstChecking ? 'Verifying GST…' : 'GST verification'}
+                </button>
                 {showAdsAnnexure ? (
                   <InvoiceViewAnnexureButton
                     busy={openingAnnexure}
@@ -3667,6 +3747,21 @@ export function InvoiceDetailPage({ api, id }: Props & { id: string }) {
               <dt className="text-gray-500">Bill-to name</dt>
               <dd>{header.customerName}</dd>
             </div>
+            {header.gstIrn ? (
+              <div className="sm:col-span-2">
+                <dt className="text-gray-500">IRN</dt>
+                <dd className="break-all font-mono text-xs">{header.gstIrn}</dd>
+              </div>
+            ) : null}
+            {header.gstBuyerLegalName ? (
+              <div>
+                <dt className="text-gray-500">GST legal name</dt>
+                <dd>
+                  {header.gstBuyerLegalName}
+                  {header.gstBuyerStatus ? ` · ${header.gstBuyerStatus}` : ''}
+                </dd>
+              </div>
+            ) : null}
             {header.customerAddress?.trim() ? (
               <div className="sm:col-span-2">
                 <dt className="text-gray-500">Bill-to address</dt>

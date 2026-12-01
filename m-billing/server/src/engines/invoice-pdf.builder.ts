@@ -149,6 +149,15 @@ function concessionAmountRows(
 }
 
 /** INR without digit grouping and without paise (reference unit rate: 1091). */
+/**
+ * "Total Amount" prints only when a concession row sits between it and the gross.
+ * A contract that already includes the concession has no such row, so the invoice
+ * shows the Gross Amount alone instead of the same figure twice.
+ */
+function showsTotalAmountRow(concessionRows: unknown[]): boolean {
+  return concessionRows.length > 0;
+}
+
 function fmtPlainInr(n: number): string {
   return String(wholeRupees(n));
 }
@@ -1094,12 +1103,14 @@ function renderInrUsdLineItemsTable(
     putCellText(doc, x + labelW + usdW + roeW, y, inrW, rowH, inr, { bold, size: 6.5, align: 'right' });
     y += rowH;
   };
-  addRow('Total Amount', fmtUsd(input.subtotalUsd ?? input.subtotalExclTax), fmtInr(input.subtotalInr ?? 0), true);
   const concession = concessionAmountRows(
     input.subtotalExclTax,
     input.concessionFeePercent,
     input.concessionFeeUsd ?? input.concessionFeeAmount,
   );
+  if (showsTotalAmountRow(concession)) {
+    addRow('Total Amount', fmtUsd(input.subtotalUsd ?? input.subtotalExclTax), fmtInr(input.subtotalInr ?? 0), true);
+  }
   for (const row of concession) {
     const label =
       input.concessionFeePercent && input.concessionFeePercent > 0
@@ -1125,8 +1136,13 @@ function renderInrUsdLineItemsTable(
 function estimateTotalsHeight(doc: PDFKit.PDFDocument, input: InvoicePdfInput): number {
   const isUsd = input.currencyCode === 'USD';
   const rowH = Math.max(invDim(15), measureCellHeight(doc, 'X', 100, { size: 7 }));
-  let rows = 2; // Total Amount + Gross Amount
-  rows += concessionAmountRows(input.subtotalExclTax, input.concessionFeePercent, input.concessionFeeAmount).length;
+  const concessionRows = concessionAmountRows(
+    input.subtotalExclTax,
+    input.concessionFeePercent,
+    input.concessionFeeAmount,
+  );
+  // Gross Amount always prints. Total Amount joins it only beside a concession row.
+  let rows = 1 + (showsTotalAmountRow(concessionRows) ? 1 : 0) + concessionRows.length;
   if (isUsd) {
     if (input.totalReceivableUsd != null) {
       rows += (input.cgstUsd ?? 0) > 0 ? 1 : 0;
@@ -1329,12 +1345,15 @@ function renderLineItemsTable(doc: PDFKit.PDFDocument, input: InvoicePdfInput, s
   };
 
   if (isUsd) {
-    addAmountRow('Total Amount in USD', fmtUsd(input.subtotalExclTax), true);
-    for (const row of concessionAmountRows(
+    const concessionRows = concessionAmountRows(
       input.subtotalExclTax,
       input.concessionFeePercent,
       input.concessionFeeAmount,
-    )) {
+    );
+    if (showsTotalAmountRow(concessionRows)) {
+      addAmountRow('Total Amount in USD', fmtUsd(input.subtotalExclTax), true);
+    }
+    for (const row of concessionRows) {
       addAmountRow(row.label, fmtUsd(row.amount));
     }
     addAmountRow('Gross Amount in USD', fmtUsd(input.grossAmount), true);
@@ -1442,12 +1461,15 @@ function renderLineItemsTable(doc: PDFKit.PDFDocument, input: InvoicePdfInput, s
       y += inrWordsH;
     }
   } else {
-    addAmountRow('Total Amount in INR', fmtInr(input.subtotalExclTax), true);
-    for (const row of concessionAmountRows(
+    const concessionRows = concessionAmountRows(
       input.subtotalExclTax,
       input.concessionFeePercent,
       input.concessionFeeAmount,
-    )) {
+    );
+    if (showsTotalAmountRow(concessionRows)) {
+      addAmountRow('Total Amount in INR', fmtInr(input.subtotalExclTax), true);
+    }
+    for (const row of concessionRows) {
       addAmountRow(row.label, fmtInr(row.amount));
     }
     addAmountRow('Gross Amount in INR', fmtInr(input.grossAmount), true);
@@ -1580,12 +1602,17 @@ function resolveInvoiceTermsForLayout(input: InvoicePdfInput): string[] {
 }
 
 /** Page 1 is identical for every station / service: brand, IRN, header grid, particulars, bank block. */
-function renderPage1(doc: PDFKit.PDFDocument, input: InvoicePdfInput): number {
+function renderPage1(doc: PDFKit.PDFDocument, input: InvoicePdfInput, qr: Buffer | null): number {
   let y = renderBrandHeader(doc, input);
   y += drawCell(doc, MARGIN, y, CONTENT_W, invDim(16), `IRN :- ${input.irn?.trim() ?? ''}`, {
     bold: true,
     size: 7.5,
   });
+  if (qr) {
+    const size = 72;
+    doc.image(qr, MARGIN + CONTENT_W - size, y + 4, { width: size, height: size });
+    y += size + 8;
+  }
   y = renderHeaderGrid(doc, input, y);
   y = renderLineItemsTable(doc, input, y);
   return renderBankTable(doc, input, y);
@@ -1702,7 +1729,18 @@ function renderPage2(doc: PDFKit.PDFDocument, input: InvoicePdfInput) {
   doc.text(CHENNAI_INVOICE_FOOTER.authorisedSignatoryLabel, MARGIN + CONTENT_W - 130, y);
 }
 
-export function buildInvoicePdfBuffer(input: InvoicePdfInput): Promise<Buffer> {
+export async function buildInvoicePdfBuffer(input: InvoicePdfInput): Promise<Buffer> {
+  let qr: Buffer | null = null;
+  if (input.signedQr) {
+    try {
+      const qrcode = require('qrcode') as {
+        toBuffer: (text: string, options: { type: 'png'; width: number; margin: number }) => Promise<Buffer>;
+      };
+      qr = await qrcode.toBuffer(input.signedQr, { type: 'png', width: 144, margin: 0 });
+    } catch {
+      qr = null;
+    }
+  }
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 0, bufferPages: true });
     const chunks: Buffer[] = [];
@@ -1710,8 +1748,7 @@ export function buildInvoicePdfBuffer(input: InvoicePdfInput): Promise<Buffer> {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    // One flow for every invoice: page 1 body, then notes/terms on a fresh page.
-    renderPage1(doc, input);
+    renderPage1(doc, input, qr);
     doc.addPage();
     renderPage2(doc, input);
 

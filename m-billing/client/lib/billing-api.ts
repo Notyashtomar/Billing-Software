@@ -1591,6 +1591,9 @@ export function createBillingApi({ getApiBase, fetch }: BillingApiConfig) {
         }>(r),
       ),
 
+    verifyInvoiceGst: (id: string) =>
+      request(`/billing/invoices/${id}/gst-verify`, { method: 'POST' }).then((r) => parseJson(r)),
+
     fetchInvoicePdfBlob,
 
     openInvoicePdf: async (id: string) => {

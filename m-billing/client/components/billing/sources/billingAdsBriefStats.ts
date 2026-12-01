@@ -438,8 +438,16 @@ const DEFINITIONS: ReadonlyArray<
     label: 'MPSL',
     aliases: [
       'MPSL',
+      'PSL',
+      'PSL-NB',
+      'PSL-WB',
       'Motorized Passenger Step Ladder',
       'Motorised Passenger Step Ladder',
+      'Motorised Pax Step Ladder',
+      'Pax Step Ladder (remote bay) Motorized - Narrow Body',
+      'Pax Step Ladder (remote bay) Motorized - Wide Body',
+      'Pax Step Ladder (Remote Bay) Motorized',
+      'Passenger Step Ladder Motorized',
     ],
   },
   {
@@ -1299,29 +1307,71 @@ function isTurnaroundFlightRow(row: BillingSourceRow): boolean {
   return Boolean(arrival && departure && arrival !== departure);
 }
 
+function isPerTurnaroundEquipmentUom(uom: string): boolean {
+  return /per\s*turn\s*around/i.test(uom);
+}
+
+/**
+ * Charged units for one flight, using the same rule as the invoice:
+ * the free allowance is once for the flight, and a per-turnaround rate bills at most once.
+ */
+function chargedUnitsForFlightLines(
+  lines: BillingSourceRow[],
+  uomOverride?: string,
+): Map<string, number> {
+  const override = String(uomOverride ?? '').trim();
+  type Acc = { used: number; free: number; perTurnaround: boolean; manpower: boolean };
+  const byLabel = new Map<string, Acc>();
+  for (const line of lines) {
+    const basis = adsRowPricingBasis(line);
+    const unitPrice = Number(line.rateMatch?.unitPrice ?? 0);
+    const unpriced =
+      !override &&
+      (basis === 'ads_excluded' ||
+        basis === 'not_on_contract' ||
+        basis === 'package_inclusive' ||
+        (Number.isFinite(unitPrice) && unitPrice <= 0 && Boolean(basis)));
+    if (unpriced) continue;
+    const label = adsBriefLabelForRow(line);
+    const used = adsRowUsedUnits(line, override || undefined);
+    const uom = override || adsRowDisplayUom(line);
+    const briefKey = primaryBriefKey(line);
+    const manpower = Boolean(briefKey && ADS_BRIEF_MANPOWER_KEYS.includes(briefKey));
+    const free =
+      manpower || isTimeBasedAdsUom(uom) ? 0 : adsRowFreeAllowance(line);
+    const acc = byLabel.get(label) ?? {
+      used: 0,
+      free: 0,
+      perTurnaround: false,
+      manpower: false,
+    };
+    acc.used += used;
+    acc.free = Math.max(acc.free, free);
+    acc.perTurnaround = acc.perTurnaround || isPerTurnaroundEquipmentUom(uom);
+    acc.manpower = acc.manpower || manpower;
+    byLabel.set(label, acc);
+  }
+
+  const turnaround = lines.some(isTurnaroundFlightRow);
+  const out = new Map<string, number>();
+  for (const [label, acc] of byLabel) {
+    let charged = acc.manpower ? acc.used : Math.max(0, acc.used - acc.free);
+    if (acc.perTurnaround || (turnaround && isCrewCoachBriefLabel(label))) {
+      charged = Math.min(charged, 1);
+    }
+    if (charged > 0) out.set(label, charged);
+  }
+  return out;
+}
+
 /** Billable units after BHS free allowance (palette-selected equipment per flight). */
 export function formatAdsFlightChargedEntries(
   lines: BillingSourceRow[],
 ): AdsFlightChargedEntry[] {
-  const byLabel = new Map<string, number>();
-  for (const line of lines) {
-    const charged = adsRowChargedQuantity(line);
-    if (charged <= 0) continue;
-    const label = adsBriefLabelForRow(line);
-    byLabel.set(label, (byLabel.get(label) ?? 0) + charged);
-  }
-
-  // Turnaround: one shared Crew Coach → charged column shows at most 1.
-  const turnaround = lines.some(isTurnaroundFlightRow);
-  if (turnaround) {
-    for (const [label, count] of byLabel) {
-      if (isCrewCoachBriefLabel(label) && count > 1) {
-        byLabel.set(label, 1);
-      }
-    }
-  }
-
-  return [...byLabel.entries()].map(([label, count]) => ({ label, count }));
+  return [...chargedUnitsForFlightLines(lines).entries()].map(([label, count]) => ({
+    label,
+    count,
+  }));
 }
 
 /** Summarise equipment engagement times for a flight (optionally palette-filtered lines). */
@@ -2392,8 +2442,7 @@ function summarizeAdsUsageRows(
   let engagementMinutes = 0;
   let timedRows = 0;
   const uomCounts = new Map<string, number>();
-  /** Per-flight Crew Coach charged on turnaround — max 1. */
-  const turnaroundCrewChargedByFlight = new Map<string, number>();
+  const linesByFlight = new Map<string, BillingSourceRow[]>();
 
   for (const row of filtered) {
     engagements += adsRowOperationalQuantity(row);
@@ -2403,24 +2452,20 @@ function summarizeAdsUsageRows(
       timedRows += 1;
     }
     usedUnits += adsRowUsedUnits(row, uomOverride || undefined);
-    let charged = adsRowChargedQuantity(row, uomOverride || undefined);
-    const briefKey = primaryBriefKey(row);
-    if (
-      charged > 0 &&
-      briefKey === 'crewCoach' &&
-      isTurnaroundFlightRow(row)
-    ) {
-      const flightKey =
-        billingAdsFlightKey(row) ||
-        `line:${String(row.sourceRef.usageRowId ?? '')}`;
-      const already = turnaroundCrewChargedByFlight.get(flightKey) ?? 0;
-      const room = Math.max(0, 1 - already);
-      charged = Math.min(charged, room);
-      turnaroundCrewChargedByFlight.set(flightKey, already + charged);
-    }
-    chargedUnits += charged;
+    const flightKey =
+      billingAdsFlightKey(row) ||
+      `line:${String(row.sourceRef.usageRowId ?? linesByFlight.size)}`;
+    const list = linesByFlight.get(flightKey);
+    if (list) list.push(row);
+    else linesByFlight.set(flightKey, [row]);
     const uom = uomOverride || adsRowDisplayUom(row);
     uomCounts.set(uom, (uomCounts.get(uom) ?? 0) + 1);
+  }
+
+  for (const lines of linesByFlight.values()) {
+    for (const count of chargedUnitsForFlightLines(lines, uomOverride || undefined).values()) {
+      chargedUnits += count;
+    }
   }
 
   let uom = 'Per Service';

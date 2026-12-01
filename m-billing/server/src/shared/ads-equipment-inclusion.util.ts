@@ -251,7 +251,31 @@ export function adsEquipmentFamilyKey(value: unknown): string | null {
     return 'ASU';
   }
 
+  const ladder = stepLadderFamilyKey(stripped, compact);
+  if (ladder) return ladder;
+
   return null;
+}
+
+/**
+ * Motorized and towable step ladders are different equipment.
+ * A plain "Pax Step Ladder" name (no motorized/towable word) is the generic form.
+ * Narrow and wide body stay on the key so a wide-body rate is not used for a narrow-body one.
+ */
+function stepLadderFamilyKey(stripped: string, compact: string): string | null {
+  if (compact.includes('MAINTENANCESTEP') || /\bENGINEERING\b/.test(stripped)) return null;
+  const towable = /\bTOWABLE\b/.test(stripped);
+  const motorized = /\bMOTORI[SZ]ED\b/.test(stripped) || /^MPSL\b/.test(stripped);
+  const namedLadder =
+    compact === 'PSL' ||
+    /^PSL(?:NB|WB)?$/.test(compact) ||
+    compact.includes('STEPLADDER') ||
+    (/\bSTEP\b/.test(stripped) && /\bLADDER\b/.test(stripped)) ||
+    (/\bPAX\s+STEP\b/.test(stripped) && !/\bCOACH\b/.test(stripped));
+  if (!namedLadder && !motorized && !towable) return null;
+  const body = bodyTag(stripped);
+  const base = towable ? 'PSLT' : motorized || compact === 'PSL' || /^PSL(?:NB|WB)$/.test(compact) ? 'MPSL' : 'PSL';
+  return body ? `${base}-${body}` : base;
 }
 
 function bodyTag(value: string): 'NB' | 'WB' | '' {
@@ -275,10 +299,14 @@ function equipmentFamilyMatches(a: string, b: string): boolean {
   if (fa === fb) return true;
   // Bare GPU/ACU/ASU matches either body class when the other side is specific.
   const base = (key: string) => key.split('-')[0];
-  return (
-    (fa === base(fb) || fb === base(fa)) &&
-    base(fa) === base(fb)
-  );
+  if ((fa === base(fb) || fb === base(fa)) && base(fa) === base(fb)) return true;
+  // "Pax Step Ladder" with no motorized/towable word is the same equipment
+  // whichever form the flight report uses. Motorized and towable stay apart.
+  const stepBases = new Set(['PSL', 'MPSL', 'PSLT']);
+  if (stepBases.has(base(fa)) && stepBases.has(base(fb))) {
+    return base(fa) === 'PSL' || base(fb) === 'PSL';
+  }
+  return false;
 }
 
 function ruleAircraftTypes(
@@ -367,10 +395,53 @@ export function isBmeAdsEquipmentLabel(...values: unknown[]): boolean {
   return values.some((value) => {
     const raw = String(value ?? '').trim();
     if (!raw) return false;
-    if (/\(\s*BME\s*\)/i.test(raw)) return true;
+    if (/\(\s*BME\s*\)/i.test(raw) || /\[\s*BME\s*\]/i.test(raw)) return true;
     const compact = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
     return compact === 'GPUBME' || compact === 'ACUBME' || compact === 'WCBME';
   });
+}
+
+/** Ground power unit, including the BME label used on the flight report. */
+export function isGpuAdsEquipmentLabel(...values: unknown[]): boolean {
+  return values.some((value) => {
+    const raw = String(value ?? '').toUpperCase();
+    if (!raw.trim()) return false;
+    if (/\bGPU\b/.test(raw)) return true;
+    return raw.replace(/[^A-Z0-9]/g, '').includes('GROUNDPOWER');
+  });
+}
+
+/**
+ * A flight that logs only "Ground Power Unit (BME)" is using the chargeable GPU.
+ * BME stays off the invoice when the same flight also logs a named GPU.
+ */
+export function markSoleFlightGpuBme<
+  T extends {
+    sourceRef?: { serialNo?: unknown };
+    operationalData?: Record<string, unknown>;
+  },
+>(rows: T[]): void {
+  const flightsWithNamedGpu = new Set<string>();
+  const labelOf = (row: T) =>
+    String(
+      row.operationalData?.equipment_name ??
+        row.operationalData?.equipment ??
+        row.operationalData?.particular ??
+        '',
+    );
+  for (const row of rows) {
+    const label = labelOf(row);
+    if (isGpuAdsEquipmentLabel(label) && !isBmeAdsEquipmentLabel(label)) {
+      flightsWithNamedGpu.add(String(row.sourceRef?.serialNo ?? ''));
+    }
+  }
+  for (const row of rows) {
+    const label = labelOf(row);
+    if (!isGpuAdsEquipmentLabel(label) || !isBmeAdsEquipmentLabel(label)) continue;
+    if (flightsWithNamedGpu.has(String(row.sourceRef?.serialNo ?? ''))) continue;
+    if (!row.operationalData) continue;
+    row.operationalData.billSoleGpuBme = true;
+  }
 }
 
 /** True only when the contract explicitly allows BME equipment on ADS invoices. */
@@ -543,10 +614,19 @@ function findMatchingAdsRules(
   ].filter((v) => v.trim());
   const aircraftType = String(opts.aircraftType ?? '');
 
+  const flightBody =
+    normalizeAircraftBody(aircraftType) ||
+    normalizeAircraftBody(resolveAircraftBodyLabel({}, aircraftType, null));
+  const usageBody = candidates.map((value) => bodyTag(value)).find(Boolean) ?? '';
+
   return rules.filter((rule) => {
     if (!serviceMatchesRule(String(rule.serviceCode ?? ''), candidates)) {
       return false;
     }
+    // A narrow-body clause does not price a wide-body aircraft when the
+    // flight-report name itself does not say which body it is.
+    const ruleBody = bodyTag(String(rule.serviceCode ?? ''));
+    if (ruleBody && !usageBody && flightBody && ruleBody !== flightBody) return false;
     const aircraft = ruleAircraftTypes(rule, contractAircraft);
     return aircraftMatchesRule(aircraft, aircraftType);
   });
@@ -601,6 +681,19 @@ export function matchAdsEquipmentContractRule(
   ].filter((value) => value.trim());
   const directlyMatches = (rule: AdsEquipmentInclusionRule) =>
     serviceDirectlyMatchesRule(String(rule.serviceCode ?? ''), candidates);
+  const usageFamily =
+    candidates.map((value) => adsEquipmentFamilyKey(value)).find(Boolean) ?? '';
+  const familyScore = (rule: AdsEquipmentInclusionRule): number => {
+    const ruleFamily = adsEquipmentFamilyKey(String(rule.serviceCode ?? '')) ?? '';
+    if (!usageFamily || !ruleFamily) return 0;
+    if (ruleFamily === usageFamily) return 3;
+    const base = (key: string) => key.split('-')[0];
+    if (base(ruleFamily) === base(usageFamily)) return 2;
+    return 1;
+  };
+  const flightBody =
+    normalizeAircraftBody(opts.aircraftType) ||
+    normalizeAircraftBody(resolveAircraftBodyLabel({}, String(opts.aircraftType ?? ''), null));
   const priced = matches.filter(ruleHasUnitPrice);
   const pool = priced.length > 0 ? priced : matches;
   const rule = pool.reduce((best, candidate) => {
@@ -608,6 +701,15 @@ export function matchAdsEquipmentContractRule(
     const bestDirect = directlyMatches(best);
     const candidateDirect = directlyMatches(candidate);
     if (candidateDirect !== bestDirect) return candidateDirect ? candidate : best;
+    const bestScore = familyScore(best);
+    const candidateScore = familyScore(candidate);
+    if (candidateScore !== bestScore) return candidateScore > bestScore ? candidate : best;
+    if (flightBody) {
+      const bestBody = bodyTag(String(best.serviceCode ?? ''));
+      const candidateBody = bodyTag(String(candidate.serviceCode ?? ''));
+      if (candidateBody === flightBody && bestBody !== flightBody) return candidate;
+      if (bestBody === flightBody && candidateBody !== flightBody) return best;
+    }
     const bestKv = gpuKvTag(String(best.serviceCode ?? ''));
     const candidateKv = gpuKvTag(String(candidate.serviceCode ?? ''));
     const wantedKv = candidates.map((value) => gpuKvTag(value)).find(Boolean) ?? null;

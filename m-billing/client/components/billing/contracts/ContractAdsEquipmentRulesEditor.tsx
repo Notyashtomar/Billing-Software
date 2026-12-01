@@ -541,6 +541,16 @@ export function ContractAdsEquipmentRulesEditor({
   };
 
   const setCumulativeMonthly = (serviceCode: string, cumulative: boolean) => {
+    if (isWheelchairAdsService(serviceCode)) {
+      emitRules(
+        displayRules.map((rule) =>
+          isWheelchairAdsService(rule.serviceCode)
+            ? { ...rule, cumulativeMonthlyBasis: cumulative }
+            : rule,
+        ),
+      );
+      return;
+    }
     const identity = adsEquipmentIdentity(serviceCode);
     emitRules(
       displayRules.map((rule) =>
@@ -553,6 +563,14 @@ export function ContractAdsEquipmentRulesEditor({
 
   const updateRule = (index: number, patch: Partial<BillingContractAdsEquipmentRule>) => {
     emitRules(displayRules.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const updateWheelchairFoc = (patch: Partial<BillingContractAdsEquipmentRule>) => {
+    emitRules(
+      displayRules.map((row) =>
+        isWheelchairAdsService(row.serviceCode) ? { ...row, ...patch } : row,
+      ),
+    );
   };
 
   const onUnitPriceInrChange = (index: number, raw: string) => {
@@ -629,11 +647,19 @@ export function ContractAdsEquipmentRulesEditor({
     }
     setDuplicateError('');
     const wheelchair = isWheelchairAdsService(serviceCode);
+    const shared = displayRules.find(
+      (row, rowIndex) => rowIndex !== index && isWheelchairAdsService(row.serviceCode),
+    );
     const wheelchairPatch = wheelchair
       ? {
-          freePerFlightNb: current?.freePerFlightNb ?? current?.freePerFlight ?? 0,
-          freePerFlightWb: current?.freePerFlightWb ?? current?.freePerFlight ?? 0,
-          freePerFlight: current?.freePerFlightNb ?? current?.freePerFlight ?? 0,
+          freePerFlightNb: shared?.freePerFlightNb ?? current?.freePerFlightNb ?? current?.freePerFlight ?? 0,
+          freePerFlightWb: shared?.freePerFlightWb ?? current?.freePerFlightWb ?? current?.freePerFlight ?? 0,
+          freePerFlight:
+            shared?.freePerFlight ??
+            current?.freePerFlightNb ??
+            current?.freePerFlight ??
+            0,
+          cumulativeMonthlyBasis: shared?.cumulativeMonthlyBasis ?? current?.cumulativeMonthlyBasis,
         }
       : {
           freePerFlightNb: undefined,
@@ -822,7 +848,7 @@ export function ContractAdsEquipmentRulesEditor({
                   <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-2 py-2 shadow-[inset_0_-1px_0_#e5e7eb]">
                     FOC
                     <span className="mt-0.5 block text-[10px] font-normal normal-case tracking-normal text-gray-500">
-                      NB + WB
+                      Wheelchairs share one count
                     </span>
                   </th>
                   <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-1 py-2 text-center shadow-[inset_0_-1px_0_#e5e7eb]">
@@ -871,6 +897,11 @@ export function ContractAdsEquipmentRulesEditor({
                             </option>
                           ))}
                         </select>
+                        {rule.category === 'Dom' || rule.category === 'Int' ? (
+                          <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-gray-500">
+                            {rule.category === 'Dom' ? 'Domestic' : 'International'}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-2 py-2">
                         {wheelchair ? (
@@ -885,7 +916,7 @@ export function ContractAdsEquipmentRulesEditor({
                                 disabled={freeDisabled}
                                 onChange={(e) => {
                                   const freePerFlightNb = parseFreeCount(e.target.value);
-                                  updateRule(index, {
+                                  updateWheelchairFoc({
                                     freePerFlightNb,
                                     freePerFlight:
                                       freePerFlightNb ?? rule.freePerFlightWb ?? 0,
@@ -906,7 +937,7 @@ export function ContractAdsEquipmentRulesEditor({
                                 disabled={freeDisabled}
                                 onChange={(e) => {
                                   const freePerFlightWb = parseFreeCount(e.target.value);
-                                  updateRule(index, {
+                                  updateWheelchairFoc({
                                     freePerFlightWb,
                                     freePerFlight:
                                       rule.freePerFlightNb ?? freePerFlightWb ?? 0,
@@ -917,6 +948,9 @@ export function ContractAdsEquipmentRulesEditor({
                                 className="w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-100"
                               />
                             </label>
+                            <p className="text-[10px] leading-4 text-gray-500">
+                              Shared by WCHR, WCHS and WCHC. Each type keeps its own price.
+                            </p>
                           </div>
                         ) : (
                           <input
@@ -926,9 +960,12 @@ export function ContractAdsEquipmentRulesEditor({
                             value={rule.freePerFlight ?? ''}
                             disabled={freeDisabled}
                             onChange={(e) => {
-                              updateRule(index, {
-                                freePerFlight: parseFreeCount(e.target.value),
-                              });
+                              const freePerFlight = parseFreeCount(e.target.value);
+                              if (wheelchair) {
+                                updateWheelchairFoc({ freePerFlight });
+                                return;
+                              }
+                              updateRule(index, { freePerFlight });
                             }}
                             placeholder="0"
                             aria-label={`FOC row ${index + 1}`}

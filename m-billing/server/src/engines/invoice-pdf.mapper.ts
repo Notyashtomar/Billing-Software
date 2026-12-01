@@ -359,6 +359,31 @@ function resolvePdfLineDescription(line: InvoiceLineLike): string {
   return withoutRate || '';
 }
 
+/**
+ * Rate/Unit prints the contract rate. A standby line billed at 50% keeps that
+ * rate here; the amount column already holds the reduced figure.
+ * Older drafts stored the reduced rate in Rate/Unit, so those are restored.
+ */
+function adsStandbyListedUnitPrice(
+  storedUnitPrice: number,
+  charged: number,
+  amount: number,
+  ref: Record<string, unknown>,
+): number {
+  const percent = Number(ref.standbyChargePercent);
+  if (!(percent > 0 && percent < 100) || !(storedUnitPrice > 0) || !(charged > 0)) {
+    return storedUnitPrice;
+  }
+  const fraction = percent / 100;
+  const amountAtListedRate = round2(storedUnitPrice * charged * fraction);
+  if (Math.abs(amount - amountAtListedRate) <= 0.05) return storedUnitPrice;
+  const amountAtReducedRate = round2(storedUnitPrice * charged);
+  if (Math.abs(amount - amountAtReducedRate) <= 0.05) {
+    return round2(storedUnitPrice / fraction);
+  }
+  return storedUnitPrice;
+}
+
 function mapLine(
   line: InvoiceLineLike,
   sacByService: Map<string, string>,
@@ -399,7 +424,7 @@ function mapLine(
     const chargedRaw =
       positiveNumber(pickRef(ref, 'chargedQuantity', 'charged')) ?? flightQty;
     charged = Math.max(0, Math.round(chargedRaw));
-    unitPrice = storedUnitPrice;
+    unitPrice = adsStandbyListedUnitPrice(storedUnitPrice, charged, amount, ref);
   } else if (isRafLine) {
     const chargedRaw =
       positiveNumber(pickRef(ref, 'chargedQuantity', 'charged')) ?? flightQty;
@@ -590,6 +615,8 @@ export type BuildInvoicePdfInputParams = {
   concessionFeePercent?: number;
   concessionTotals?: InvoiceConcessionTotals;
   irn?: string;
+  /** Signed QR text returned by the GST portal. */
+  signedQr?: string;
   hasAnnexures?: boolean;
   serviceTableTitle?: string;
   /** Fortnight contract — "For the Period" prints the billed day range. */
@@ -748,14 +775,15 @@ export function buildInvoicePdfInput(params: BuildInvoicePdfInputParams): Invoic
 
   let dual: Partial<InvoicePdfInput> = {};
   const invoiceCategory = String(header.invoiceCategory ?? '').trim().toUpperCase();
+  const wantsInrAndUsd = (params.inrUsdInvoiceCategories ?? [])
+    .map((category) => category.trim().toUpperCase())
+    .includes(invoiceCategory);
+  // USD invoices already carry the foreign amount. An INR invoice (Bhutan ADS)
+  // uses the same columns once a real ROE is on the draft.
   const dualCurrencyLayout =
-    isUsd &&
-    Boolean(roe) &&
-    (params.inrUsdInvoiceCategories ?? [])
-      .map((category) => category.trim().toUpperCase())
-      .includes(invoiceCategory);
+    wantsInrAndUsd && typeof roe === 'number' && roe > 0 && (isUsd || roe > 1);
 
-  if (dualCurrencyLayout && roe) {
+  if (dualCurrencyLayout && roe && isUsd) {
     let subtotalInr = 0;
     for (const line of mappedLines) {
       const inr = round2(line.amount * roe);
@@ -780,6 +808,46 @@ export function buildInvoicePdfInput(params: BuildInvoicePdfInputParams): Invoic
       subtotalUsd: round2(subtotalExclTax),
       subtotalInr,
       concessionFeeUsd: round2(concessionFeeAmount),
+      concessionFeeInr: concessionInr,
+      grossAmountUsd: grossUsd,
+      grossAmountInr: grossInrSide,
+      cgstUsd: cgstUsdSide,
+      sgstUsd: sgstUsdSide,
+      cgstInr: cgstInrSide,
+      sgstInr: sgstInrSide,
+      totalReceivableUsd: totalUsdSide,
+      totalReceivableInr: totalInrSide,
+      amountInWordsUsd: totalUsdSide > 0 ? amountInWordsUsd(totalUsdSide) : '',
+      amountInWordsInr: totalInrSide > 0 ? amountWordsInr(totalInrSide) : '',
+    };
+  }
+
+  if (dualCurrencyLayout && roe && !isUsd) {
+    for (const line of mappedLines) {
+      const inrAmount = line.amount;
+      const inrRate = line.unitPrice;
+      line.amountInr = round2(inrAmount);
+      line.amount = round2(inrAmount / roe);
+      line.unitPrice = round2(inrRate / roe);
+    }
+    const subtotalInr = round2(subtotalExclTax);
+    const subtotalUsd = round2(subtotalInr / roe);
+    const concessionInr = round2(concessionFeeAmount);
+    const concessionUsd = round2(concessionInr / roe);
+    const grossInrSide = round2(grossAmount);
+    const grossUsd = round2(grossInrSide / roe);
+    const cgstInrSide = round2(cgstAmount);
+    const sgstInrSide = round2(sgstAmount);
+    const cgstUsdSide = round2(cgstInrSide / roe);
+    const sgstUsdSide = round2(sgstInrSide / roe);
+    const totalInrSide = round2(concessionTotals.totalInclTax);
+    const totalUsdSide = round2(totalInrSide / roe);
+    dual = {
+      dualCurrencyLayout: true,
+      exchangeRate: roe,
+      subtotalUsd,
+      subtotalInr,
+      concessionFeeUsd: concessionUsd,
       concessionFeeInr: concessionInr,
       grossAmountUsd: grossUsd,
       grossAmountInr: grossInrSide,
@@ -853,6 +921,7 @@ export function buildInvoicePdfInput(params: BuildInvoicePdfInputParams): Invoic
   return {
     title: 'TAX INVOICE',
     irn,
+    signedQr: params.signedQr?.trim() || undefined,
     ...(customerTerms.length > 0 ? { termsOverride: customerTerms } : {}),
     company: {
       name: companyDefaults.name,
