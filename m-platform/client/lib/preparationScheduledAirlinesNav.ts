@@ -17,7 +17,8 @@ const BILLING_SOURCE_RETURN_LABELS: Readonly<Record<string, string>> = {
 };
 
 export type PreparationScheduledReturnContext = {
-  prepTab: PreparationStatus;
+  /** Preparation page tab to return to (a status, or the client-only `cancelled` view). */
+  prepTab: PreparationStatus | 'cancelled';
   prepFrom: string;
   prepTo: string;
   prepCustomer?: string;

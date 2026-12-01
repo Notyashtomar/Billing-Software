@@ -28,6 +28,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SetDefaultBillingMonthButton } from '../SetDefaultBillingMonthButton';
+import { AirlineCombobox, type AirlineOption } from '../AirlineCombobox';
 import { billingUi } from '../billingUi';
 import { StatusBadge } from '../StatusBadge';
 import { MatchIndicator, ValidationIndicator } from '../sources/ValidationIndicator';
@@ -62,13 +63,18 @@ import {
   useBillingWorkspaceIdentity,
 } from '@/lib/billing-workspace/store';
 
-const TABS: Array<{ id: PreparationStatus; label: string; empty: string }> = [
-  {
-    id: 'eligible',
-    label: 'Eligible',
-    empty:
-      'No eligible rows — this tab is for flights missing a contract or rate match. Matched flights land in Pending.',
-  },
+/**
+ * Visible tabs. `cancelled` is a view over backend status `validation_error`
+ * (rows whose flight is cancelled); `validation_error` then shows only real
+ * validation failures. Backend statuses are unchanged.
+ */
+type PreparationViewTabId =
+  | 'pending'
+  | 'validation_error'
+  | 'cancelled'
+  | 'ready_for_invoice';
+
+const TABS: Array<{ id: PreparationViewTabId; label: string; empty: string }> = [
   {
     id: 'pending',
     label: 'Pending',
@@ -80,9 +86,9 @@ const TABS: Array<{ id: PreparationStatus; label: string; empty: string }> = [
     empty: 'No validation errors — great job.',
   },
   {
-    id: 'rejected',
-    label: 'Rejected',
-    empty: 'No rejected rows.',
+    id: 'cancelled',
+    label: 'Cancelled',
+    empty: 'No cancelled flights in this period.',
   },
   {
     id: 'ready_for_invoice',
@@ -98,15 +104,30 @@ const CUSTOM_TAB = {
     'Enter customer, period, and billing lines below — Submit creates an invoice draft (no flights).',
 };
 
-type PreparationTabId = PreparationStatus | 'custom';
+type PreparationTabId = PreparationViewTabId | 'custom';
 
-/** Prefer where successful sends land when default Eligible tab is empty. */
-const TAB_AUTOSWITCH_ORDER: PreparationStatus[] = [
+const DEFAULT_TAB: PreparationViewTabId = 'pending';
+
+/** Backend status queried for a visible tab. */
+function tabBackendStatus(id: PreparationViewTabId): PreparationStatus {
+  return id === 'cancelled' ? 'validation_error' : id;
+}
+
+/** Old URLs / saved slices may still point at removed tabs. */
+function normalizeTabId(raw: string | null | undefined): PreparationTabId | null {
+  if (!raw) return null;
+  if (raw === 'custom') return 'custom';
+  if (TABS.some((t) => t.id === raw)) return raw as PreparationViewTabId;
+  if (raw === 'eligible' || raw === 'rejected') return DEFAULT_TAB;
+  return null;
+}
+
+/** Prefer where successful sends land when the default tab is empty. */
+const TAB_AUTOSWITCH_ORDER: PreparationViewTabId[] = [
   'pending',
-  'eligible',
   'validation_error',
+  'cancelled',
   'ready_for_invoice',
-  'rejected',
 ];
 
 type Props = { api: BillingApi };
@@ -212,10 +233,14 @@ export function PreparationPage({ api }: Props) {
   const workspaceIdentity = useBillingWorkspaceIdentity();
   const tabParam = searchParams.get('tab');
   const [restoredTab, setRestoredTab] = useState<string | null>(null);
-  const tab = ((tabParam || restoredTab) as PreparationTabId) || 'eligible';
-  const resolvedTab: PreparationTabId =
-    tab === 'custom' || TABS.some((t) => t.id === tab) ? tab : 'eligible';
+  const tab: PreparationTabId =
+    normalizeTabId(tabParam) ?? normalizeTabId(restoredTab) ?? DEFAULT_TAB;
+  const resolvedTab: PreparationTabId = tab;
   const isCustomTab = resolvedTab === 'custom';
+  /** Backend status behind the visible tab (Cancelled reads validation_error). */
+  const backendStatus: PreparationStatus | undefined = isCustomTab
+    ? undefined
+    : tabBackendStatus(resolvedTab);
 
   const [from, setFrom] = useState(() => openingPreparationPeriod(searchParams).from);
   const [to, setTo] = useState(() => openingPreparationPeriod(searchParams).to);
@@ -229,6 +254,7 @@ export function PreparationPage({ api }: Props) {
   const [tabCounts, setTabCounts] = useState<Record<string, number>>({});
   const [scopedTotal, setScopedTotal] = useState(0);
   const [scopedReadyCount, setScopedReadyCount] = useState(0);
+  const [scopedCancelledErrorCount, setScopedCancelledErrorCount] = useState(0);
   const [fetchedLineTotal, setFetchedLineTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -250,38 +276,102 @@ export function PreparationPage({ api }: Props) {
     ? CUSTOM_TAB
     : (TABS.find((t) => t.id === resolvedTab) ?? TABS[0]);
 
-  const periodStatusSummary = useMemo(() => {
-    if (scopedTotal <= 0) return '';
-    const parts = [
-      ...TABS.filter((t) => (tabCounts[t.id] ?? 0) > 0).map(
-        (t) => `${tabCounts[t.id]} ${t.label.toLowerCase()}`,
-      ),
-      (tabCounts.custom ?? 0) > 0
-        ? `${tabCounts.custom} custom`
-        : null,
-    ].filter(Boolean);
-    return parts.length > 0 ? parts.join(', ') : '';
-  }, [scopedTotal, tabCounts]);
-
   /** ADS-family lines collapse to one row per flight (same as ADS usage page). */
   const allFlightGroups = useMemo(() => groupPreparationRowsByFlight(rows), [rows]);
-  const kindFilterActive =
-    resolvedTab === 'validation_error' && flightKind !== 'all';
+
+  // Airlines on this station (for the Airline picker). Loaded once per workspace.
+  const [stationAirlines, setStationAirlines] = useState<AirlineOption[]>([]);
+  const [airlinesLoading, setAirlinesLoading] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setAirlinesLoading(true);
+    api
+      .listCustomers({ limit: 500, active: 'all' })
+      .then((res) => {
+        if (cancelled) return;
+        const list = (res.data ?? [])
+          .map((raw) => {
+            const c = raw as { customerCode?: string; name?: string; customerName?: string };
+            const code = String(c.customerCode ?? '').trim().toUpperCase();
+            const option: AirlineOption | null = code
+              ? { code, name: c.name ?? c.customerName ?? '' }
+              : null;
+            return option;
+          })
+          .filter((x): x is AirlineOption => x != null);
+        setStationAirlines(list);
+      })
+      .catch(() => {
+        if (!cancelled) setStationAirlines([]);
+      })
+      .finally(() => {
+        if (!cancelled) setAirlinesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspaceIdentity]);
+
+  /** Station airlines + any code seen in the loaded rows, with per-airline flight counts. */
+  const airlineOptions = useMemo<AirlineOption[]>(() => {
+    const counts = new Map<string, { n: number; name?: string }>();
+    for (const g of allFlightGroups) {
+      const code = String(g.row.customerCode ?? '').trim().toUpperCase();
+      if (!code) continue;
+      const cur = counts.get(code) ?? { n: 0, name: g.row.customerName || undefined };
+      cur.n += 1;
+      counts.set(code, cur);
+    }
+    const out: AirlineOption[] = stationAirlines.map((a) => ({
+      ...a,
+      count: counts.get(a.code)?.n ?? 0,
+    }));
+    const known = new Set(out.map((a) => a.code));
+    for (const [code, v] of counts) {
+      if (!known.has(code)) out.push({ code, name: v.name, count: v.n });
+    }
+    return out;
+  }, [stationAirlines, allFlightGroups]);
+  /**
+   * Validation errors and Cancelled are both subsets of the loaded
+   * `validation_error` rows, so any bulk action on them must go by row ids,
+   * never by status filter.
+   */
+  const isSubsetTab =
+    resolvedTab === 'validation_error' || resolvedTab === 'cancelled';
+  /** Rows on screen are a client-side subset → selection must stay id-based. */
+  const kindFilterActive = isSubsetTab;
   const flightGroups = useMemo(() => {
-    if (!kindFilterActive) return allFlightGroups;
-    return allFlightGroups.filter(
-      (group) => preparationFlightKind(group.row) === flightKind,
-    );
-  }, [allFlightGroups, kindFilterActive, flightKind]);
-  const validationKindCounts = useMemo(() => {
-    if (resolvedTab !== 'validation_error') return null;
+    if (resolvedTab === 'cancelled') {
+      return allFlightGroups.filter(
+        (group) => preparationFlightKind(group.row) === 'cancelled',
+      );
+    }
+    if (resolvedTab === 'validation_error') {
+      return allFlightGroups.filter((group) => {
+        const kind = preparationFlightKind(group.row);
+        if (kind === 'cancelled') return false;
+        return flightKind === 'all' || kind === flightKind;
+      });
+    }
+    return allFlightGroups;
+  }, [allFlightGroups, resolvedTab, flightKind]);
+  /** Loaded-data split of validation_error rows (drives both subset tab badges). */
+  const loadedErrorSplit = useMemo(() => {
+    if (!isSubsetTab) return null;
     const counts = { all: 0, cancelled: 0, scheduled: 0, additional: 0 };
     for (const group of allFlightGroups) {
       counts.all += 1;
       counts[preparationFlightKind(group.row)] += 1;
     }
     return counts;
-  }, [resolvedTab, allFlightGroups]);
+  }, [isSubsetTab, allFlightGroups]);
+  const validationKindCounts =
+    resolvedTab === 'validation_error' ? loadedErrorSplit : null;
+  // Cancelled rows now live on their own tab; never leave the kind filter stuck there.
+  useEffect(() => {
+    if (flightKind === 'cancelled') setFlightKind('all');
+  }, [flightKind]);
   /** RAF has no contract concept — hide Contract column when this page is RAF-only. */
   const hideContractColumn = useMemo(
     () =>
@@ -298,10 +388,41 @@ export function PreparationPage({ api }: Props) {
       ? flightGroups.length
       : null;
 
+  /**
+   * Visible-tab counts. Server gives validation_error (all) + the cancelled
+   * share; once the subset rows are loaded the client split is authoritative.
+   */
+  const viewTabCounts = useMemo<Record<string, number>>(() => {
+    const errAll = Number(tabCounts.validation_error ?? 0) || 0;
+    const serverCancelled = Math.min(errAll, Number(scopedCancelledErrorCount) || 0);
+    const cancelled =
+      loadedErrorSplit && rows.length >= fetchedLineTotal
+        ? loadedErrorSplit.cancelled
+        : serverCancelled;
+    return {
+      ...tabCounts,
+      cancelled,
+      validation_error: Math.max(0, errAll - cancelled),
+    };
+  }, [tabCounts, scopedCancelledErrorCount, loadedErrorSplit, rows.length, fetchedLineTotal]);
+
   const tabBadgeCount = (id: string) =>
     id === resolvedTab && currentTabFlightCount != null
       ? currentTabFlightCount
-      : (tabCounts[id] ?? 0);
+      : (viewTabCounts[id] ?? 0);
+
+  const periodStatusSummary = useMemo(() => {
+    if (scopedTotal <= 0) return '';
+    const parts = [
+      ...TABS.filter((t) => (viewTabCounts[t.id] ?? 0) > 0).map(
+        (t) => `${viewTabCounts[t.id]} ${t.label.toLowerCase()}`,
+      ),
+      (tabCounts.custom ?? 0) > 0
+        ? `${tabCounts.custom} custom`
+        : null,
+    ].filter(Boolean);
+    return parts.length > 0 ? parts.join(', ') : '';
+  }, [scopedTotal, tabCounts, viewTabCounts]);
 
   const readyInPeriod =
     resolvedTab === 'ready_for_invoice' && currentTabFlightCount != null
@@ -319,7 +440,7 @@ export function PreparationPage({ api }: Props) {
     setError('');
     try {
       const res = await api.listPreparation({
-        status: isCustomTab ? undefined : (resolvedTab as PreparationStatus),
+        status: backendStatus,
         sourceType: isCustomTab ? 'custom' : undefined,
         from,
         to,
@@ -333,10 +454,15 @@ export function PreparationPage({ api }: Props) {
         (meta.tabCounts as Record<string, number> | undefined) ??
         {};
       setTabCounts(scoped);
+      setScopedCancelledErrorCount(
+        Number((meta as { scopedCancelledErrorCount?: number }).scopedCancelledErrorCount ?? 0) || 0,
+      );
       const customCount =
         Number(meta.scopedCustomCount ?? scoped.custom ?? 0) || 0;
+      // Cancelled is a view over validation_error — count each backend status once.
       const statusOnlyTotal = TABS.reduce(
-        (sum, t) => sum + (Number(scoped[t.id] ?? 0) || 0),
+        (sum, t) =>
+          t.id === 'cancelled' ? sum : sum + (Number(scoped[t.id] ?? 0) || 0),
         0,
       );
       // Prefer visible-tab sum (excludes invoiced) + custom; fall back to server total.
@@ -355,7 +481,7 @@ export function PreparationPage({ api }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [api, resolvedTab, isCustomTab, from, to, customerCode]);
+  }, [api, backendStatus, isCustomTab, from, to, customerCode]);
 
   useEffect(() => {
     void load();
@@ -421,13 +547,14 @@ export function PreparationPage({ api }: Props) {
   }, [workspaceIdentity, periodReady, searchParams, resolvedTab, router]);
 
   useEffect(() => {
-    if (tab === resolvedTab) return;
+    // Rewrite legacy / unknown ?tab= values (eligible, rejected…) to the resolved tab.
+    if (!tabParam || tabParam === resolvedTab) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set('tab', resolvedTab);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     router.replace(`/billing/preparation?${params.toString()}`);
-  }, [tab, resolvedTab, router, searchParams, from, to]);
+  }, [tabParam, resolvedTab, router, searchParams, from, to]);
 
   useEffect(() => {
     if (!periodReady) return;
@@ -462,9 +589,9 @@ export function PreparationPage({ api }: Props) {
    */
   useEffect(() => {
     if (loading || tabParam) return;
-    if ((tabCounts[resolvedTab] ?? 0) > 0) return;
+    if ((viewTabCounts[resolvedTab] ?? 0) > 0) return;
     if (scopedTotal <= 0) return;
-    const next = TAB_AUTOSWITCH_ORDER.find((id) => (tabCounts[id] ?? 0) > 0);
+    const next = TAB_AUTOSWITCH_ORDER.find((id) => (viewTabCounts[id] ?? 0) > 0);
     if (!next || next === resolvedTab) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set('tab', next);
@@ -474,7 +601,7 @@ export function PreparationPage({ api }: Props) {
   }, [
     loading,
     tabParam,
-    tabCounts,
+    viewTabCounts,
     scopedTotal,
     resolvedTab,
     router,
@@ -537,7 +664,7 @@ export function PreparationPage({ api }: Props) {
     });
   };
 
-  const tabTotal = tabCounts[resolvedTab] ?? 0;
+  const tabTotal = viewTabCounts[resolvedTab] ?? 0;
   /** Header checkbox + Delete use flight count when known; filter-delete covers every line in the tab. */
   const selectedFlightCount = selectAllMatching
     ? flightGroups.length
@@ -564,7 +691,9 @@ export function PreparationPage({ api }: Props) {
       setActionMsg(
         flights > 0
           ? `Selected all ${flights} flight${flights === 1 ? '' : 's'}${
-              kindFilterActive ? ` in ${flightKind}` : ' in this tab'
+              resolvedTab === 'validation_error' && flightKind !== 'all'
+                ? ` in ${flightKind}`
+                : ' in this tab'
             }.`
           : '',
       );
@@ -590,17 +719,17 @@ export function PreparationPage({ api }: Props) {
 
   const canBulkReady = useMemo(
     () =>
-      !isCustomTab &&
-      (resolvedTab === 'pending' || resolvedTab === 'eligible'),
+      !isCustomTab && resolvedTab === 'pending',
     [resolvedTab, isCustomTab],
   );
 
   const deleteSelected = async () => {
     if (selectedCount === 0 || deleting || isCustomTab) return;
 
+    // Subset tabs (Validation errors / Cancelled) always delete by row ids —
+    // a status filter would also hit the other half of validation_error.
     const useFilterDelete =
-      selectAllMatching &&
-      TABS.some((t) => t.id === tab);
+      selectAllMatching && !isSubsetTab && backendStatus != null;
 
     const flightLabel = `${selectedCount} flight${selectedCount === 1 ? '' : 's'}`;
     const confirmed = window.confirm(
@@ -615,10 +744,10 @@ export function PreparationPage({ api }: Props) {
       let failedCount = 0;
       const failed: Array<{ id: string; message: string }> = [];
 
-      if (useFilterDelete) {
+      if (useFilterDelete && backendStatus) {
         setActionMsg(`Deleting ${selectedCount} flight${selectedCount === 1 ? '' : 's'}…`);
         const res = await api.bulkDeletePreparationByFilter({
-          status: tab as
+          status: backendStatus as
             | 'pending'
             | 'eligible'
             | 'validation_error'
@@ -676,13 +805,13 @@ export function PreparationPage({ api }: Props) {
       let failed = 0;
       let results: Array<{ id: string; ok: boolean; message?: string }> = [];
 
+      // Filter-based mark-ready only for Pending; subset tabs go by row ids.
       const canFilterReady =
-        selectAllMatching &&
-        (tab === 'pending' || tab === 'eligible' || tab === 'validation_error');
+        selectAllMatching && !isSubsetTab && tab === 'pending';
 
       if (canFilterReady) {
         const res = await api.bulkMarkPreparationReadyByFilter({
-          status: tab,
+          status: 'pending',
           from,
           to,
           customerCode: customerCode || undefined,
@@ -711,7 +840,9 @@ export function PreparationPage({ api }: Props) {
       if (failed === 0) {
         setTabCounts((prev) => ({
           ...prev,
-          [tab]: Math.max(0, (prev[tab] ?? 0) - count),
+          ...(backendStatus
+            ? { [backendStatus]: Math.max(0, (prev[backendStatus] ?? 0) - count) }
+            : {}),
           ready_for_invoice: (prev.ready_for_invoice ?? 0) + count,
         }));
         setScopedReadyCount((prev) => prev + count);
@@ -753,7 +884,9 @@ export function PreparationPage({ api }: Props) {
       if (failed === 0) {
         setTabCounts((prev) => ({
           ...prev,
-          [tab]: Math.max(0, (prev[tab] ?? 0) - 1),
+          ...(backendStatus
+            ? { [backendStatus]: Math.max(0, (prev[backendStatus] ?? 0) - 1) }
+            : {}),
           ready_for_invoice: (prev.ready_for_invoice ?? 0) + 1,
         }));
         setScopedReadyCount((prev) => prev + 1);
@@ -811,7 +944,7 @@ export function PreparationPage({ api }: Props) {
         from,
         to,
         customerCode: customerCode || undefined,
-        status: isCustomTab ? undefined : (resolvedTab as PreparationStatus),
+        status: backendStatus,
       });
       const refreshed = res.data?.refreshed ?? 0;
       const statusChanged = res.data?.statusChanged ?? 0;
@@ -841,120 +974,111 @@ export function PreparationPage({ api }: Props) {
   return (
     <div className="preparation-workspace flex min-h-0 flex-1 flex-col">
       <div className="shrink-0">
-      <div className={`${billingUi.card} -mt-1 mb-3 p-3 sm:px-4 sm:py-3`}>
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-lg font-semibold tracking-tight text-[color:var(--billing-heading)] sm:text-xl">
-              Preparation workspace
-            </h1>
-            <p className="mt-0.5 text-xs text-[color:var(--billing-text-muted)] sm:text-sm">
-              Bridge operational data to invoice drafts — review eligibility, fix validation errors, mark ready.
-            </p>
-          </div>
+      <div className={`${billingUi.card} prep-toolbar -mt-1 mb-3 px-3 py-2.5 sm:px-4`}>
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:gap-4">
+          <h1 className="shrink-0 text-base font-semibold tracking-tight text-[color:var(--billing-heading)] sm:text-lg">
+            Preparation
+          </h1>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {!isCustomTab ? (
-              <form
-                className="flex flex-wrap items-center gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  syncPeriodToUrl();
-                  void load();
-                }}
-                aria-label="Preparation period filter"
-              >
-                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
-                  <span className="whitespace-nowrap">From</span>
-                  <input
-                    type="date"
-                    value={from}
-                    onChange={(e) => setFrom(e.target.value)}
-                    onBlur={syncPeriodToUrl}
-                    className={`${billingUi.input} h-9 w-[9.25rem] px-2.5 py-1 text-xs sm:text-sm`}
-                  />
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
-                  <span className="whitespace-nowrap">To</span>
-                  <input
-                    type="date"
-                    value={to}
-                    onChange={(e) => setTo(e.target.value)}
-                    onBlur={syncPeriodToUrl}
-                    className={`${billingUi.input} h-9 w-[9.25rem] px-2.5 py-1 text-xs sm:text-sm`}
-                  />
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
-                  <span className="whitespace-nowrap">Customer</span>
-                  <input
-                    type="text"
-                    value={customerCode}
-                    onChange={(e) => setCustomerCode(e.target.value.toUpperCase())}
-                    placeholder="All"
-                    className={`${billingUi.input} h-9 w-[6.5rem] px-2.5 py-1 text-xs uppercase placeholder:normal-case sm:text-sm`}
-                  />
-                </label>
-                {resolvedTab === 'validation_error' && validationKindCounts ? (
-                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
-                  <span className="whitespace-nowrap">Kind</span>
-                  <select
-                    value={flightKind}
-                    onChange={(e) => {
-                      setFlightKind(e.target.value as PreparationFlightKindFilter);
-                      setSelected(new Set());
-                      setSelectAllMatching(false);
-                    }}
-                    className={`${billingUi.select} h-9 !w-[11rem] shrink-0 px-2.5 py-1 text-xs sm:text-sm`}
-                    aria-label="Filter validation errors by flight kind"
-                  >
-                    <option value="all">All flights ({validationKindCounts.all})</option>
-                    <option value="cancelled">
-                      Cancelled ({validationKindCounts.cancelled})
-                    </option>
-                    <option value="scheduled">
-                      Scheduled ({validationKindCounts.scheduled})
-                    </option>
-                    <option value="additional">
-                      Additional ({validationKindCounts.additional})
-                    </option>
-                  </select>
-                  </label>
-                ) : null}
-                <button
-                  type="submit"
-                  className={`${billingUi.btnPrimary} h-9 px-3 py-1.5 text-xs sm:text-sm`}
-                >
-                  <Search className="h-4 w-4" aria-hidden />
-                  Search
-                </button>
-              </form>
-            ) : null}
-
-            {!isCustomTab ? (
-              <span
-                className="hidden h-6 w-px bg-[color:var(--billing-border-strong)] sm:inline-block"
-                aria-hidden
-              />
-            ) : null}
-
-            <div className="flex flex-wrap items-center gap-2">
-            {!isCustomTab ? (
-            <button
-              type="button"
-              disabled={refreshing || loading}
-              onClick={() => void refreshAll()}
-              title="Re-apply latest contracts, rate cards, and validation rules for rows on this tab"
-              className={`${billingUi.btnSecondary} h-9 px-3 py-1.5 text-xs sm:text-sm`}
+          {!isCustomTab ? (
+            <form
+              className="flex min-w-0 flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                syncPeriodToUrl();
+                void load();
+              }}
+              aria-label="Preparation period filter"
             >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden />
-              {refreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
+              {/* Period: one joined control (from → to) */}
+              <div
+                className="prep-field inline-flex h-9 items-center overflow-hidden rounded-[var(--billing-radius)] border border-[color:var(--billing-border-strong)] bg-[color:var(--billing-surface)] shadow-[var(--billing-shadow-sm)] transition-[border-color,box-shadow] duration-150 hover:border-[color:var(--billing-secondary)] focus-within:border-[color:var(--billing-info)] focus-within:ring-2 focus-within:ring-[color:var(--billing-info)]/25"
+                role="group"
+                aria-label="Billing period"
+              >
+                <span className="pl-2.5 pr-1 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--billing-text-muted)]">
+                  Period
+                </span>
+                <input
+                  type="date"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                  onBlur={syncPeriodToUrl}
+                  aria-label="From date"
+                  className="h-full w-[8.4rem] border-0 bg-transparent px-2 py-0 text-xs leading-9 text-[color:var(--billing-text)] outline-none focus:ring-0 sm:text-sm"
+                />
+                <span className="px-0.5 text-[color:var(--billing-text-muted)]" aria-hidden>
+                  →
+                </span>
+                <input
+                  type="date"
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                  onBlur={syncPeriodToUrl}
+                  aria-label="To date"
+                  className="h-full w-[8.4rem] border-0 bg-transparent px-2 py-0 pr-2.5 text-xs leading-9 text-[color:var(--billing-text)] outline-none focus:ring-0 sm:text-sm"
+                />
+              </div>
+
+              {/* Airline */}
+              <AirlineCombobox
+                value={customerCode}
+                onChange={(code) => setCustomerCode(code)}
+                options={airlineOptions}
+                loading={airlinesLoading}
+              />
+
+              {resolvedTab === 'validation_error' && validationKindCounts ? (
+                <select
+                  value={flightKind}
+                  onChange={(e) => {
+                    setFlightKind(e.target.value as PreparationFlightKindFilter);
+                    setSelected(new Set());
+                    setSelectAllMatching(false);
+                  }}
+                  className={`${billingUi.select} h-9 !w-[10.5rem] shrink-0 px-2.5 py-1 text-xs sm:text-sm`}
+                  aria-label="Filter validation errors by flight kind"
+                >
+                  <option value="all">
+                    All flights ({validationKindCounts.all - validationKindCounts.cancelled})
+                  </option>
+                  <option value="scheduled">Scheduled ({validationKindCounts.scheduled})</option>
+                  <option value="additional">Additional ({validationKindCounts.additional})</option>
+                </select>
+              ) : null}
+
+              <button
+                type="submit"
+                className={`${billingUi.btnPrimary} h-9 px-3.5 py-1.5 text-xs sm:text-sm`}
+              >
+                <Search className="h-4 w-4" aria-hidden />
+                Search
+              </button>
+            </form>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-1.5 xl:ml-auto">
+            {!isCustomTab ? (
+              <button
+                type="button"
+                disabled={refreshing || loading}
+                onClick={() => void refreshAll()}
+                title="Re-apply latest contracts, rate cards, and validation rules for rows on this tab"
+                className={`${billingUi.btnGhost} h-9 px-2.5 py-1.5 text-xs sm:text-sm`}
+              >
+                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden />
+                {refreshing ? 'Refreshing…' : 'Refresh'}
+              </button>
             ) : null}
             {!isCustomTab ? (
               <button
                 type="button"
                 disabled={selectedCount === 0 || deleting || markingReady}
                 onClick={() => void deleteSelected()}
-                className={`${billingUi.btnDangerOutline} h-9 px-3 py-1.5 text-xs sm:text-sm`}
+                title={selectedCount === 0 ? 'Select flights to delete' : undefined}
+                className={`${
+                  selectedCount > 0 ? billingUi.btnDangerOutline : billingUi.btnGhost
+                } h-9 px-2.5 py-1.5 text-xs sm:text-sm`}
               >
                 {deleting ? (
                   <>
@@ -964,7 +1088,12 @@ export function PreparationPage({ api }: Props) {
                 ) : (
                   <>
                     <Trash2 className="h-4 w-4" aria-hidden />
-                    {selectedCount > 0 ? `Delete (${selectedCount})` : 'Delete'}
+                    Delete
+                    {selectedCount > 0 ? (
+                      <span className="rounded-full bg-[color:var(--billing-danger-soft)] px-1.5 text-[11px] font-semibold tabular-nums">
+                        {selectedCount}
+                      </span>
+                    ) : null}
                   </>
                 )}
               </button>
@@ -974,7 +1103,8 @@ export function PreparationPage({ api }: Props) {
                 type="button"
                 disabled={selectedCount === 0 || markingReady || deleting || refreshing}
                 onClick={() => void markReadySelected()}
-                className={`${billingUi.btnPrimary} h-9 px-3 py-1.5 text-xs sm:text-sm`}
+                title={selectedCount === 0 ? 'Select flights to mark ready' : undefined}
+                className={`${billingUi.btnPrimary} h-9 px-3.5 py-1.5 text-xs sm:text-sm`}
               >
                 {markingReady ? (
                   <>
@@ -984,7 +1114,12 @@ export function PreparationPage({ api }: Props) {
                 ) : (
                   <>
                     <CheckCheck className="h-4 w-4" aria-hidden />
-                    {selectedCount > 0 ? `Mark ready (${selectedCount})` : 'Mark ready'}
+                    Mark ready
+                    {selectedCount > 0 ? (
+                      <span className="rounded-full bg-white/20 px-1.5 text-[11px] font-semibold tabular-nums">
+                        {selectedCount}
+                      </span>
+                    ) : null}
                   </>
                 )}
               </button>
@@ -1108,7 +1243,7 @@ export function PreparationPage({ api }: Props) {
                     }
                   })()
                 }
-                className={`${billingUi.btnOutline} h-9 px-3 py-1.5 text-xs sm:text-sm`}
+                className={`${billingUi.btnOutline} h-9 px-3.5 py-1.5 text-xs sm:text-sm`}
               >
                 {creatingDrafts ? (
                   <>
@@ -1118,17 +1253,23 @@ export function PreparationPage({ api }: Props) {
                 ) : (
                   <>
                     <FilePlus2 className="h-4 w-4" aria-hidden />
-                    {`Create invoice (${readyInPeriod} flight${readyInPeriod === 1 ? '' : 's'})`}
+                    Create invoice
+                    <span className="rounded-full bg-[color:var(--billing-primary-soft)] px-1.5 text-[11px] font-semibold tabular-nums">
+                      {readyInPeriod}
+                    </span>
                   </>
                 )}
               </button>
             ) : null}
+            <span
+              className="mx-0.5 hidden h-5 w-px bg-[color:var(--billing-border)] sm:inline-block"
+              aria-hidden
+            />
             <SetDefaultBillingMonthButton
-              buttonClassName="h-9 whitespace-nowrap px-3 py-1.5 text-xs sm:text-sm"
+              buttonClassName="h-9 whitespace-nowrap !border-0 !bg-transparent !shadow-none px-2.5 py-1.5 text-xs sm:text-sm hover:!bg-[color:var(--billing-primary-soft)]"
               monthValue={defaultFlightMonthValue}
               onApplied={applySavedDefaultMonth}
             />
-            </div>
           </div>
         </div>
       </div>
@@ -1163,8 +1304,10 @@ export function PreparationPage({ api }: Props) {
                 active
                   ? 'bg-white/20 text-[color:var(--billing-text-inverse)]'
                   : count > 0
-                    ? t.id === 'validation_error' || t.id === 'rejected'
+                    ? t.id === 'validation_error'
                       ? 'bg-[color:var(--billing-danger-soft)] text-[color:var(--billing-danger)]'
+                      : t.id === 'cancelled'
+                        ? 'bg-[color:var(--billing-warning-soft)] text-[color:var(--billing-warning)]'
                       : t.id === 'ready_for_invoice'
                         ? 'bg-[color:var(--billing-success-soft)] text-[color:var(--billing-success)]'
                         : 'bg-[color:var(--billing-info-soft)] text-[color:var(--billing-info)]'
@@ -1231,11 +1374,11 @@ export function PreparationPage({ api }: Props) {
               <button
                 type="button"
                 className={prepInlineLink}
-                onClick={() => setTab('eligible')}
+                onClick={() => setTab('cancelled')}
               >
-                Eligible
+                Cancelled
               </button>{' '}
-              for other issues. Rows already on drafts are in{' '}
+              for the rest. Rows already on drafts are in{' '}
               <Link
                 href="/billing/invoice-drafts"
                 className={prepInlineLink}
@@ -1354,7 +1497,7 @@ export function PreparationPage({ api }: Props) {
             <Inbox className="h-5 w-5" aria-hidden />
           </span>
           <p className="mt-3 max-w-xl text-sm font-semibold text-[color:var(--billing-heading)]">
-            {kindFilterActive
+            {resolvedTab === 'validation_error' && flightKind !== 'all'
               ? `No ${flightKind} flights in validation errors for this period.`
               : activeTab.empty}
           </p>
@@ -1367,10 +1510,10 @@ export function PreparationPage({ api }: Props) {
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 {TAB_AUTOSWITCH_ORDER.filter(
-                  (id) => id !== resolvedTab && (tabCounts[id] ?? 0) > 0,
+                  (id) => id !== resolvedTab && (viewTabCounts[id] ?? 0) > 0,
                 ).map((id) => {
                   const label = TABS.find((t) => t.id === id)?.label ?? id;
-                  const count = tabCounts[id] ?? 0;
+                  const count = viewTabCounts[id] ?? 0;
                   return (
                     <button
                       key={id}
@@ -1473,9 +1616,7 @@ export function PreparationPage({ api }: Props) {
                     '—';
                   const isRafRow = String(row.sourceType ?? '').toLowerCase() === 'raf';
                   const prepNavCtx = {
-                    prepTab: isCustomTab
-                      ? ('pending' as PreparationStatus)
-                      : (resolvedTab as PreparationStatus),
+                    prepTab: isCustomTab ? ('pending' as const) : resolvedTab,
                     prepFrom: from,
                     prepTo: to,
                     prepCustomer: customerCode || undefined,
