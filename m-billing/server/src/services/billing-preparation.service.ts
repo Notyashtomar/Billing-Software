@@ -94,6 +94,27 @@ type IngestRow = IngestPreparationDto['rows'][number];
 
 const TAB_STATUSES = PREPARATION_STATUSES;
 
+/**
+ * Mongo mirror of the client's `isCancelledPreparationRow` so the Preparation
+ * "Cancelled" tab badge matches what the tab lists. Used for counting only.
+ */
+const CANCELLED_FLIGHT_TOKEN = /^\s*CANC/i;
+const CANCELLED_PREPARATION_MATCH: Record<string, unknown> = {
+  $or: [
+    { 'operationalSnapshot.isCancelled': true },
+    { 'operationalSnapshot.cancelled': true },
+    { 'operationalSnapshot.flightCancelled': true },
+    { 'operationalSnapshot.flightStatus': /^\s*cancelled\s*$/i },
+    { 'sourceRef.flightNo': CANCELLED_FLIGHT_TOKEN },
+    { 'operationalSnapshot.flightNo': CANCELLED_FLIGHT_TOKEN },
+    { 'operationalSnapshot.flightNoEquipmentNo': CANCELLED_FLIGHT_TOKEN },
+    { 'operationalSnapshot.Flight No': CANCELLED_FLIGHT_TOKEN },
+    { 'operationalSnapshot.ArrivalFltNo': CANCELLED_FLIGHT_TOKEN },
+    { 'operationalSnapshot.DepartureFltNo': CANCELLED_FLIGHT_TOKEN },
+    { validationResults: { $elemMatch: { rule: 'not_cancelled', passed: false } } },
+  ],
+};
+
 /** BHS vs ADS vs RAF vs CUSTOM stay independent for prep ingest dedupe. */
 function ingestCategorySourceTypes(
   sourceType: string): string[] {
@@ -193,18 +214,30 @@ export class BillingPreparationService {
     }
 
     const visibleFilter = withPreparationVisibility(filter);
-    const [items, total, tabCounts, scopedTabCounts, scopedCustomCount] =
-      await Promise.all([
-        this.listPageNewestFirst(visibleFilter, skip, limit),
-        this.preparationModel.countDocuments(visibleFilter),
-        this.countByStatus(ctx),
-        this.countByStatusScoped(scopeFilter),
-        this.preparationModel.countDocuments({
-          ...scopeFilter,
-          sourceType: 'custom',
-          status: { $nin: ['rejected', 'invoiced'] },
-        }),
-      ]);
+    const [
+      items,
+      total,
+      tabCounts,
+      scopedTabCounts,
+      scopedCustomCount,
+      scopedCancelledCounts,
+    ] = await Promise.all([
+      this.listPageNewestFirst(visibleFilter, skip, limit),
+      this.preparationModel.countDocuments(visibleFilter),
+      this.countByStatus(ctx),
+      this.countByStatusScoped(scopeFilter),
+      this.preparationModel.countDocuments({
+        ...scopeFilter,
+        sourceType: 'custom',
+        status: { $nin: ['rejected', 'invoiced'] },
+      }),
+      // Cancelled flights sitting in validation_error (Preparation "Cancelled" tab).
+      this.countByStatusScoped({
+        $and: [scopeFilter, { status: 'validation_error' }, CANCELLED_PREPARATION_MATCH],
+      }),
+    ]);
+    const scopedCancelledErrorCount =
+      scopedCancelledCounts.validation_error ?? 0;
     const scopedReadyCount = scopedTabCounts.ready_for_invoice ?? 0;
     const visibleStatuses = TAB_STATUSES.filter((s) => s !== 'invoiced');
     const scopedTotal =
@@ -228,6 +261,7 @@ export class BillingPreparationService {
         scopedReadyCount,
         scopedTotal,
         scopedCustomCount,
+        scopedCancelledErrorCount,
       },
     );
   }

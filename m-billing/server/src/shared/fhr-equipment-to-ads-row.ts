@@ -317,7 +317,11 @@ export function parseAdsRemarksQuantity(raw: unknown): number | null {
     if (Number.isFinite(a) && Number.isFinite(d) && a + d > 0) return a + d;
   }
 
-  const timeCount = text.match(/^\d{1,3}:\d{2}\s+(\d+)\b/);
+  // `HH:MM 08` is a count; `00:07 11 BAY TO 19 BAY SHIFT` is a bay number, not
+  // a quantity — only accept the number when it is not the start of a phrase.
+  const timeCount = text.match(
+    /^\d{1,3}:\d{2}\s+(\d+)(?:\s*$|\s*[^A-Za-z0-9\s])/,
+  );
   if (timeCount) {
     const n = Number(timeCount[1]);
     return Number.isFinite(n) && n > 0 ? n : null;
@@ -530,6 +534,49 @@ export function collapseTurnaroundCrewCoachRows(
 
   const drop = new Set(crewIndexes.slice(1));
   return rows.filter((_, i) => !drop.has(i));
+}
+
+function isGpuEquipmentLabel(raw: unknown): boolean {
+  const s = String(raw ?? '').trim();
+  return /ground\s*power|^\s*gpu\b/i.test(s);
+}
+
+function isKvSpecificGpuLabel(raw: unknown): boolean {
+  return isGpuEquipmentLabel(raw) && /\d+\s*k\s*v\b/i.test(String(raw ?? ''));
+}
+
+function gpuWindowKey(op: Record<string, unknown>): string {
+  return [op.from_date, op.from_time, op.to_date, op.to_time, op.usage_time]
+    .map((v) => String(v ?? '').trim())
+    .join('|');
+}
+
+/**
+ * Some FHR forms (e.g. GOI) capture the same GPU engagement twice: once under
+ * the generic "Ground Power Unit - Narrow/Wide Body" field and once under the
+ * kV-specific "Ground Power Unit - 140KV/90KV" field, with identical
+ * from/to/usage times. That is one unit, not two. Drop the generic duplicate
+ * only when a kV-specific GPU line with the exact same window exists in the
+ * same FHR document; every other GPU line is left untouched.
+ */
+export function collapseDuplicateGpuRows(
+  rows: FhrAdsMappedRow[],
+): FhrAdsMappedRow[] {
+  if (rows.length < 2) return rows;
+  const kvWindows = new Set<string>();
+  for (const row of rows) {
+    const op = row.operationalData ?? {};
+    if (isKvSpecificGpuLabel(op.equipment_name)) {
+      kvWindows.add(gpuWindowKey(op));
+    }
+  }
+  if (kvWindows.size === 0) return rows;
+  return rows.filter((row) => {
+    const op = row.operationalData ?? {};
+    if (!isGpuEquipmentLabel(op.equipment_name)) return true;
+    if (isKvSpecificGpuLabel(op.equipment_name)) return true;
+    return !kvWindows.has(gpuWindowKey(op));
+  });
 }
 
 /** Cap Crew Coach used units to 1 on turnaround flights. */
@@ -809,9 +856,10 @@ export function mapFhrDocToAdsRows(
       });
       if (mapped) rows.push(mapped);
     });
-    appendWheelchairRows(rows, lineOpts);
-    appendCleaningRows(rows, lineOpts);
-    return collapseTurnaroundCrewCoachRows(rows);
+    const deduped = collapseDuplicateGpuRows(rows);
+    appendWheelchairRows(deduped, lineOpts);
+    appendCleaningRows(deduped, lineOpts);
+    return collapseTurnaroundCrewCoachRows(deduped);
   }
 
   const embed = fhr.equipmentManpower;

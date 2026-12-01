@@ -1137,7 +1137,7 @@ export function InvoiceDraftsPage({ api }: Props) {
 
   const pageDescription =
     navLevel === 'categories'
-      ? 'Browse draft invoices by service family, billing month, and airline'
+      ? ''
       : navLevel === 'months' && selectedCategory
         ? `${selectedCategory} drafts — browse by billing month, then airline`
         : navLevel === 'airlines' && selectedMonth
@@ -1151,106 +1151,127 @@ export function InvoiceDraftsPage({ api }: Props) {
 
   return (
     <>
-      <div className={`${billingUi.card} -mt-1 mb-3 p-3 sm:px-4 sm:py-3`}>
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="min-w-0">
+      <div className={`${billingUi.card} -mt-1 mb-3 px-3 py-2.5 sm:px-4`}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex min-w-0 shrink-0 items-baseline gap-2 self-center pr-1">
             <h1 className="text-lg font-semibold tracking-tight text-[color:var(--billing-heading)] sm:text-xl">
               Invoice drafts
             </h1>
-            <p className="mt-0.5 text-xs text-[color:var(--billing-text-muted)] sm:text-sm">
-              {pageDescription}
-            </p>
+            {pageDescription ? (
+              <p className="hidden min-w-0 truncate text-xs text-[color:var(--billing-text-muted)] lg:block">
+                {pageDescription}
+              </p>
+            ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <form
-              className="flex flex-wrap items-center gap-2"
-              onSubmit={(event) => event.preventDefault()}
-              aria-label="Billing period filter"
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => event.preventDefault()}
+            aria-label="Billing period filter"
+          >
+            {/* Month picker */}
+            <label
+              className="inline-flex h-9 items-center overflow-hidden rounded-[var(--billing-radius)] border border-[color:var(--billing-border-strong)] bg-[color:var(--billing-surface)] shadow-[var(--billing-shadow-sm)] transition-[border-color,box-shadow] duration-150 hover:border-[color:var(--billing-secondary)] focus-within:border-[color:var(--billing-info)] focus-within:ring-2 focus-within:ring-[color:var(--billing-info)]/25"
+              title="Show invoices for this billing month (does not change the saved default month)"
             >
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
-                <span className="whitespace-nowrap">Month</span>
-                <input
-                  type="month"
-                  min="2000-01"
-                  max="2100-12"
-                  value={selectedPeriodMonth}
-                  onChange={(e) => {
-                    const range = monthBoundsFromYearMonth(e.target.value);
-                    if (!range) return;
-                    setPeriodFrom(range.from);
-                    setPeriodTo(range.to);
-                  }}
-                  title="Show invoices for this billing month (does not change the saved default month)"
-                  aria-label="Billing month to show"
-                  className={`${billingUi.input} h-9 w-[10.5rem] px-2.5 py-1 text-xs sm:text-sm`}
-                />
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
-                <span className="whitespace-nowrap">From</span>
-                <input
-                  type="date"
-                  value={periodFrom}
-                  onChange={(e) => setPeriodFrom(e.target.value)}
-                  className={`${billingUi.input} h-9 w-[9.25rem] px-2.5 py-1 text-xs sm:text-sm`}
-                />
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
-                <span className="whitespace-nowrap">To</span>
-                <input
-                  type="date"
-                  value={periodTo}
-                  onChange={(e) => setPeriodTo(e.target.value)}
-                  className={`${billingUi.input} h-9 w-[9.25rem] px-2.5 py-1 text-xs sm:text-sm`}
-                />
-              </label>
-              <SetDefaultBillingMonthButton
-                buttonClassName="h-9 whitespace-nowrap px-3 py-1.5 text-xs sm:text-sm"
-                monthValue={
-                  /^\d{4}-\d{2}/.test(periodFrom)
-                    ? periodFrom.slice(0, 7)
-                    : (readStoredDefaultBillingMonth() ?? SYSTEM_DEFAULT_BILLING_MONTH)
-                }
-                onApplied={(range) => {
+              <span className="pl-2.5 pr-1 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--billing-text-muted)]">
+                Month
+              </span>
+              <input
+                type="month"
+                min="2000-01"
+                max="2100-12"
+                value={selectedPeriodMonth}
+                onChange={(e) => {
+                  const range = monthBoundsFromYearMonth(e.target.value);
+                  if (!range) return;
                   setPeriodFrom(range.from);
                   setPeriodTo(range.to);
                 }}
+                aria-label="Billing month to show"
+                className="h-full w-[9.5rem] border-0 bg-transparent px-2 py-0 pr-2.5 text-xs leading-9 text-[color:var(--billing-text)] outline-none focus:ring-0 sm:text-sm"
               />
-              {periodFiltered ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPeriodFrom('');
-                    setPeriodTo('');
-                  }}
-                  className={`${billingUi.btnGhost} h-9 whitespace-nowrap px-2.5 py-1.5 text-xs`}
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden />
-                  Show all periods
-                </button>
-              ) : null}
-            </form>
+            </label>
+
+            {/* Period: one joined control (from → to) */}
+            <div
+              className="inline-flex h-9 items-center overflow-hidden rounded-[var(--billing-radius)] border border-[color:var(--billing-border-strong)] bg-[color:var(--billing-surface)] shadow-[var(--billing-shadow-sm)] transition-[border-color,box-shadow] duration-150 hover:border-[color:var(--billing-secondary)] focus-within:border-[color:var(--billing-info)] focus-within:ring-2 focus-within:ring-[color:var(--billing-info)]/25"
+              role="group"
+              aria-label="Billing period"
+            >
+              <span className="pl-2.5 pr-1 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--billing-text-muted)]">
+                Period
+              </span>
+              <input
+                type="date"
+                value={periodFrom}
+                onChange={(e) => setPeriodFrom(e.target.value)}
+                aria-label="From date"
+                className="h-full w-[8.4rem] border-0 bg-transparent px-2 py-0 text-xs leading-9 text-[color:var(--billing-text)] outline-none focus:ring-0 sm:text-sm"
+              />
+              <span className="px-0.5 text-[color:var(--billing-text-muted)]" aria-hidden>
+                →
+              </span>
+              <input
+                type="date"
+                value={periodTo}
+                onChange={(e) => setPeriodTo(e.target.value)}
+                aria-label="To date"
+                className="h-full w-[8.4rem] border-0 bg-transparent px-2 py-0 pr-2.5 text-xs leading-9 text-[color:var(--billing-text)] outline-none focus:ring-0 sm:text-sm"
+              />
+            </div>
+
+            {periodFiltered ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPeriodFrom('');
+                  setPeriodTo('');
+                }}
+                className={`${billingUi.btnGhost} h-9 whitespace-nowrap px-2.5 py-1.5 text-xs`}
+                title="Clear the period filter and show drafts from every period"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+                All periods
+              </button>
+            ) : null}
+          </form>
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={refreshingAll || merging || binning || deleting || loading}
+              onClick={() => setRefreshDialogOpen(true)}
+              className={`${billingUi.btnGhost} h-9 whitespace-nowrap px-3 py-1.5 text-xs sm:text-sm`}
+              title="Re-apply customer, contract, and conversion masters to all open drafts. Rebuilds from preparation when linked rows still exist."
+            >
+              {refreshingAll ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <RefreshCw className="h-4 w-4" aria-hidden />
+              )}
+              {refreshingAll ? 'Refreshing…' : 'Refresh invoices'}
+            </button>
 
             <span
               className="hidden h-6 w-px bg-[color:var(--billing-border-strong)] sm:inline-block"
               aria-hidden
             />
 
+            <SetDefaultBillingMonthButton
+              buttonClassName="h-9 whitespace-nowrap !border-0 !bg-transparent !shadow-none px-2.5 py-1.5 text-xs sm:text-sm hover:!bg-[color:var(--billing-primary-soft)]"
+              monthValue={
+                /^\d{4}-\d{2}/.test(periodFrom)
+                  ? periodFrom.slice(0, 7)
+                  : (readStoredDefaultBillingMonth() ?? SYSTEM_DEFAULT_BILLING_MONTH)
+              }
+              onApplied={(range) => {
+                setPeriodFrom(range.from);
+                setPeriodTo(range.to);
+              }}
+            />
+
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={refreshingAll || merging || binning || deleting || loading}
-                onClick={() => setRefreshDialogOpen(true)}
-                className={`${billingUi.btnSecondary} h-9 px-3 py-1.5 text-xs sm:text-sm`}
-                title="Re-apply customer, contract, and conversion masters to all open drafts. Rebuilds from preparation when linked rows still exist."
-              >
-                {refreshingAll ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                ) : (
-                  <RefreshCw className="h-4 w-4" aria-hidden />
-                )}
-                {refreshingAll ? 'Refreshing…' : 'Refresh invoices'}
-              </button>
               {navLevel === 'invoices' || navLevel === 'airlines' ? (
                 <>
                   {navLevel === 'invoices' ? (
@@ -1321,14 +1342,6 @@ export function InvoiceDraftsPage({ api }: Props) {
             const grandCount = categoryGroups.reduce((sum, c) => sum + c.invoiceCount, 0);
             const activeGroups = categoryGroups.filter((c) => c.invoiceCount > 0);
             const emptyGroups = categoryGroups.filter((c) => c.invoiceCount === 0);
-            const topGroup = activeGroups.reduce<DraftCategoryGroup | null>(
-              (best, c) => (best == null || c.totalInclTax > best.totalInclTax ? c : best),
-              null,
-            );
-            const periodLabel =
-              periodFrom && periodTo
-                ? formatBillingDateRange(periodFrom, periodTo)
-                : 'All periods';
             const iconFor = (key: DraftInvoiceCategory) =>
               key === 'ADS' || key === 'ULD'
                 ? Package
@@ -1445,59 +1458,6 @@ export function InvoiceDraftsPage({ api }: Props) {
 
             return (
               <>
-                <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-                  <div className={`${billingUi.card} px-4 py-3`}>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--billing-text-muted)]">
-                      Total receivable
-                    </p>
-                    <p className="mt-1 truncate text-xl font-semibold tabular-nums tracking-tight text-[color:var(--billing-heading)]">
-                      {grandCount > 0 ? fmt(grandTotal) : '—'}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-[color:var(--billing-text-muted)]">
-                      {periodLabel}
-                    </p>
-                  </div>
-                  <div className={`${billingUi.card} px-4 py-3`}>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--billing-text-muted)]">
-                      Draft invoices
-                    </p>
-                    <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-[color:var(--billing-heading)]">
-                      {grandCount}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-[color:var(--billing-text-muted)]">
-                      across {activeGroups.length} famil{activeGroups.length === 1 ? 'y' : 'ies'}
-                    </p>
-                  </div>
-                  <div className={`${billingUi.card} px-4 py-3`}>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--billing-text-muted)]">
-                      Largest family
-                    </p>
-                    <p className="mt-1 truncate text-xl font-semibold tracking-tight text-[color:var(--billing-heading)]">
-                      {topGroup ? topGroup.label : '—'}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-[color:var(--billing-text-muted)]">
-                      {topGroup ? `${topGroup.invoiceCount} draft${topGroup.invoiceCount === 1 ? '' : 's'}` : 'No drafts in this period'}
-                    </p>
-                  </div>
-                  <div className={`${billingUi.card} px-4 py-3`}>
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[color:var(--billing-text-muted)]">
-                      Families
-                    </p>
-                    <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-[color:var(--billing-heading)]">
-                      {activeGroups.length}
-                      <span className="text-sm font-medium text-[color:var(--billing-text-muted)]">
-                        {' '}
-                        / {categoryGroups.length}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-[color:var(--billing-text-muted)]">
-                      {emptyGroups.length === 0
-                        ? 'every family has drafts'
-                        : `${emptyGroups.length} with no drafts yet`}
-                    </p>
-                  </div>
-                </div>
-
                 <div className={draftListShellClass}>
                   <div className="flex items-center justify-between gap-3 border-b border-[color:var(--billing-border)] px-4 py-2.5">
                     <div className="min-w-0">
