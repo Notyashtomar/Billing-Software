@@ -897,6 +897,11 @@ export function ContractAdsEquipmentRulesEditor({
                             </option>
                           ))}
                         </select>
+                        {rule.category === 'Dom' || rule.category === 'Int' ? (
+                          <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-gray-500">
+                            {rule.category === 'Dom' ? 'Domestic' : 'International'}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-2 py-2">
                         {wheelchair ? (
