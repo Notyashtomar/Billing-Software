@@ -468,7 +468,17 @@ const EQUIPMENT_ENTRIES: readonly NameEntry[] = [
       'Wheelchair Battery',
     ],
   },
-  { full: 'Water Service', kind: 'equipment', aliases: ['WS', 'Water Service'] },
+  { full: 'Water Service', kind: 'equipment', aliases: ['WS', 'Water Service', 'Potable Water'] },
+  {
+    full: 'Unaccompanied minor handling',
+    kind: 'equipment',
+    aliases: ['MH', 'UM', 'Unaccompanied minor handling', 'Unaccompanied Minor'],
+  },
+  {
+    full: 'VIPs',
+    kind: 'equipment',
+    aliases: ['PSA', 'VIP', 'VIPs', 'MAAS', 'Additional Passenger Service Agent'],
+  },
   {
     full: 'Maintenance Step',
     kind: 'equipment',

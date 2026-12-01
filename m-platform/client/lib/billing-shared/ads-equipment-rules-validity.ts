@@ -131,7 +131,7 @@ function collapseSameEquipment(
     serviceCode: canonicalizeWchrSServiceCode(chosen.serviceCode) || chosen.serviceCode,
     aircraftTypes: mergeAircraft(rules),
     aircraftType: undefined,
-    category: undefined,
+    category: chosen.category,
     effectiveMonth: undefined,
   };
 }
@@ -147,7 +147,12 @@ export function collapseAdsEquipmentRules(
     const uom = String(rule.uom ?? '')
       .trim()
       .toUpperCase() || 'EA';
-    const key = identity ? `${identity}::${uom}` : `blank:${index}`;
+    const category = String(rule.category ?? '').trim().toUpperCase();
+    const price = `${rule.unitPriceINR ?? ''}|${rule.unitPriceUSD ?? ''}`;
+    const free = `${rule.freePerFlight ?? ''}|${rule.freePerFlightNb ?? ''}|${rule.freePerFlightWb ?? ''}`;
+    const key = identity
+      ? `${identity}::${uom}::${category}::${price}::${free}`
+      : `blank:${index}`;
     const list = groups.get(key);
     if (list) {
       list.push(rule);
