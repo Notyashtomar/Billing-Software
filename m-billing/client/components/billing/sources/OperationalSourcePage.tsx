@@ -626,6 +626,20 @@ function rafLineKey(row: BillingSourceRow): string {
  * ALL its lines are already in preparation. Underlying lines are still what gets
  * ingested (billing stays per equipment line).
  */
+function uniqueAdsFlightRows(lines: BillingSourceRow[]): BillingSourceRow[] {
+  const seen = new Set<string>();
+  const flights: BillingSourceRow[] = [];
+  for (const line of lines) {
+    const key =
+      billingAdsFlightKey(line) ||
+      String(line.sourceRef.serialNo ?? line.sourceRef.usageRowId ?? '');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    flights.push(line);
+  }
+  return flights;
+}
+
 function groupAdsRowsByFlight(lines: BillingSourceRow[]): BillingSourceRow[] {
   const groups = new Map<string, BillingSourceRow[]>();
   for (const line of lines) {
@@ -1295,8 +1309,8 @@ export function OperationalSourcePage({ api, config }: Props) {
     return sortBillingRowsUnsentFirst(filtered);
   }, [config.fetchMethod, flightDomFilteredRows, columnFilters, customerDirectory]);
 
-  /** ADS equipment/manpower usage lines (ungrouped) after palette / errors filters. */
-  const adsLineRows = useMemo(() => {
+  /** ADS equipment/manpower usage lines after palette / errors filters, before flight category. */
+  const adsLineRowsBeforeCategory = useMemo(() => {
     if (config.fetchMethod !== 'listAds') return [];
     let next = filterBillingRowsByAdsBriefs(sourceRows, adsBriefFilters);
     if (adsMasterFilter) {
@@ -1313,6 +1327,17 @@ export function OperationalSourcePage({ api, config }: Props) {
     }
     return next;
   }, [config.fetchMethod, sourceRows, adsBriefFilters, adsMasterFilter, adsErrorsOnly]);
+
+  const adsFlightCategoryStats = useMemo(() => {
+    if (config.fetchMethod !== 'listAds') return null;
+    return computeBillingScheduledFlightStats(uniqueAdsFlightRows(adsLineRowsBeforeCategory));
+  }, [config.fetchMethod, adsLineRowsBeforeCategory]);
+
+  /** ADS equipment/manpower usage lines (ungrouped) after palette / errors / category filters. */
+  const adsLineRows = useMemo(
+    () => filterBillingRowsByStatCategories(adsLineRowsBeforeCategory, statFilters),
+    [adsLineRowsBeforeCategory, statFilters],
+  );
 
   /** ADS flight display key → its underlying equipment/manpower lines (for send/unsend). */
   const adsLinesByFlightKey = useMemo(() => {
@@ -1554,8 +1579,13 @@ export function OperationalSourcePage({ api, config }: Props) {
       return { total: rows.length, eligible, errors, ready };
     }
     if (config.fetchMethod === 'listAds') {
-      // Chip counts are unique flights (ignore errors-only filter so Errors stays stable).
-      const base = filterBillingRowsByAdsBriefs(sourceRows, adsBriefFilters);
+      // Flight counts follow the equipment palette and the category tiles.
+      // The errors-only switch does not shrink the Errors chip.
+      let base = filterBillingRowsByAdsBriefs(sourceRows, adsBriefFilters);
+      if (adsMasterFilter) {
+        base = base.filter((row) => adsRowMatchesEquipmentMaster(row, adsMasterFilter));
+      }
+      base = filterBillingRowsByStatCategories(base, statFilters);
       const byFlight = new Map<string, BillingSourceRow[]>();
       for (const row of base) {
         const key = billingAdsFlightKey(row);
@@ -1582,6 +1612,8 @@ export function OperationalSourcePage({ api, config }: Props) {
     rows,
     sourceRows,
     adsBriefFilters,
+    adsMasterFilter,
+    statFilters,
     data?.summary,
   ]);
 
@@ -2074,6 +2106,7 @@ export function OperationalSourcePage({ api, config }: Props) {
 
   const tableFilteredByStats =
     ((isScheduledFlights && statFilters.size > 0) ||
+      (isAds && statFilters.size > 0) ||
       (usesAdsEquipmentPalette(config.fetchMethod) &&
         (adsBriefFilters.size > 0 || adsErrorsOnly)) ||
       (usesRafEquipmentPalette(config.fetchMethod) && rafEquipmentFilters.size > 0)) &&
@@ -2467,6 +2500,16 @@ export function OperationalSourcePage({ api, config }: Props) {
       {config.fetchMethod === 'listScheduledFlights' && scheduledFlightStats ? (
         <BillingScheduledFlightsStatsBar
           stats={scheduledFlightStats}
+          selectedFilters={statFilters}
+          onToggleFilter={toggleStatFilter}
+          onClearFilters={clearStatFilters}
+          loading={loading}
+        />
+      ) : null}
+
+      {usesAdsEquipmentPalette(config.fetchMethod) && adsFlightCategoryStats && searchSubmitted ? (
+        <BillingScheduledFlightsStatsBar
+          stats={adsFlightCategoryStats}
           selectedFilters={statFilters}
           onToggleFilter={toggleStatFilter}
           onClearFilters={clearStatFilters}

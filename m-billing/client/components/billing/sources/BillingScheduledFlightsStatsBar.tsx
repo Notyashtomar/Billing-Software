@@ -44,12 +44,12 @@ function FilterableStatCard({
   selected: boolean;
   onToggle: (key: BillingScheduledFlightStatKey) => void;
 }) {
-  const checkboxId = `billing-flight-stat-${statKey}`;
-
   return (
-    <label
-      htmlFor={checkboxId}
-      title={label}
+    <button
+      type="button"
+      title={`Show ${label} flights`}
+      aria-pressed={selected}
+      onClick={() => onToggle(statKey)}
       className={`billing-palette-chip flex min-h-10 min-w-[10.5rem] flex-1 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left ${
         selected ? 'ring-2 ring-offset-1' : ''
       }`}
@@ -60,14 +60,20 @@ function FilterableStatCard({
         ['--tw-ring-color' as string]: theme.accent,
       }}
     >
-      <input
-        id={checkboxId}
-        type="checkbox"
-        checked={selected}
-        onChange={() => onToggle(statKey)}
-        className="h-3 w-3 shrink-0 rounded border-gray-400 text-[color:var(--billing-accent)] focus:ring-1 focus:ring-[color:var(--billing-accent)]"
-        aria-label={`Filter by ${label}`}
-      />
+      <span
+        aria-hidden
+        className={`flex h-3 w-3 shrink-0 items-center justify-center rounded border ${
+          selected
+            ? 'border-[color:var(--billing-accent)] bg-[color:var(--billing-accent)] text-white'
+            : 'border-gray-400 bg-white'
+        }`}
+      >
+        {selected ? (
+          <svg viewBox="0 0 12 12" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M2 6.2 4.6 9 10 3" />
+          </svg>
+        ) : null}
+      </span>
       <span className="min-w-0 flex-1 text-[9px] font-semibold leading-tight text-gray-800 sm:text-[10px]">
         {label}
       </span>
@@ -85,7 +91,7 @@ function FilterableStatCard({
           />
         </span>
       )}
-    </label>
+    </button>
   );
 }
 
@@ -100,7 +106,7 @@ export function BillingScheduledFlightsStatsBar({
     <section
       id="billing-scheduled-flights-stats"
       className="mb-4 min-w-0 rounded-xl border border-gray-100 bg-white p-2 shadow-sm"
-      aria-label="BHS flight counts and filters"
+      aria-label="Flight category counts and filters"
     >
       {selectedFilters.size > 0 ? (
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] text-gray-600">
