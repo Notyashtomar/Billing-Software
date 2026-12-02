@@ -195,6 +195,84 @@ export function rateCardMatchesFlightAircraft(
   return tokens.some((token) => aircraftTokenMatchesFlight(flight, token));
 }
 
+const WAKE_ICAO_LETTER = /^[A-F]$/;
+
+/** A320 and A321 share the stem A32. A320 and Q400 do not. */
+function wakeFamilyStem(value: string): string {
+  const compact = canonicalAircraft(value);
+  const family = aircraftPriceFamily(value);
+  return (family || compact).slice(0, 3);
+}
+
+function cardListPrice(card: object): number | null {
+  const row = card as {
+    price?: number | null;
+    unitPriceUSD?: number | null;
+    unitPriceINR?: number | null;
+  };
+  for (const value of [row.price, row.unitPriceUSD, row.unitPriceINR]) {
+    const price = Number(value);
+    if (Number.isFinite(price) && price > 0) return Math.round(price * 100) / 100;
+  }
+  return null;
+}
+
+/**
+ * Rate cards whose aircraft type stores the same Aircraft Master ICAO as the
+ * flight. A wake letter (C) is shared only inside one type stem (A320 with
+ * A321, not with Q400). When the airline already prices two stems in that
+ * letter at different amounts, nothing is borrowed.
+ */
+export function selectSharedIcaoRateCards<T extends RateCardAircraftShape>(
+  cards: T[],
+  flightAircraft: string,
+  icaoOf: (aircraftType: string) => string | null,
+): T[] {
+  const flight = flightAircraft.trim();
+  if (!flight) return [];
+  const flightIcao = String(icaoOf(canonicalAircraft(flight)) ?? icaoOf(flight) ?? '')
+    .trim()
+    .toUpperCase();
+  if (!flightIcao) return [];
+  const wakeLetter = WAKE_ICAO_LETTER.test(flightIcao);
+  const flightStem = wakeFamilyStem(flight);
+
+  const peers: T[] = [];
+  const familyPrices = new Map<string, Set<number>>();
+
+  for (const card of cards) {
+    const tokens = rateCardAircraftTokens(card).filter((token) => {
+      const icao = String(icaoOf(canonicalAircraft(token)) ?? icaoOf(token) ?? '')
+        .trim()
+        .toUpperCase();
+      if (!icao || icao !== flightIcao) return false;
+      if (wakeLetter && wakeFamilyStem(token) !== flightStem) return false;
+      return true;
+    });
+    if (tokens.length === 0) continue;
+    const price = cardListPrice(card);
+    if (price == null) continue;
+    peers.push(card);
+    for (const token of tokens) {
+      const family = aircraftPriceFamily(token) || canonicalAircraft(token);
+      if (!family) continue;
+      const prices = familyPrices.get(family) ?? new Set<number>();
+      prices.add(price);
+      familyPrices.set(family, prices);
+    }
+  }
+
+  if (peers.length === 0) return [];
+  if (familyPrices.size > 1) {
+    const distinct = new Set<number>();
+    for (const prices of familyPrices.values()) {
+      for (const price of prices) distinct.add(price);
+    }
+    if (distinct.size > 1) return [];
+  }
+  return peers;
+}
+
 export function rateCardMatchesFlightCategory(
   rateCard: RateCardAircraftShape,
   categoryOfFlight: string,
@@ -247,13 +325,23 @@ export function pickBestRateCardForFlight<
   candidates: T[],
   flightAircraft: string,
   categoryOfFlight: string,
+  icaoOf?: (aircraftType: string) => string | null,
 ): T | null {
   const flight = flightAircraft.trim();
-  const matching = candidates.filter(
+  let matching = candidates.filter(
     (card) =>
       rateCardMatchesFlightCategory(card, categoryOfFlight) &&
       rateCardMatchesFlightAircraft(card, flight),
   );
+
+  // A flight type missing from the card borrows the price of another type
+  // that stores the same ICAO, when that airline has not priced the stem apart.
+  if (matching.length === 0 && flight && icaoOf) {
+    const categoryPool = candidates.filter((card) =>
+      rateCardMatchesFlightCategory(card, categoryOfFlight),
+    );
+    matching = selectSharedIcaoRateCards(categoryPool, flight, icaoOf);
+  }
 
   if (matching.length === 0) {
     const categoryOnly = candidates.filter((card) =>

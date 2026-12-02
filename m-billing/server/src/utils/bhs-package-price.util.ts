@@ -3,6 +3,7 @@ import {
   normalizeStoredFlightCategory,
   pickBestRateCardForFlight,
   rateCardMatchesFlightCategory,
+  selectSharedIcaoRateCards,
 } from './aircraft-type-match.util';
 import { priceCardIsTariffCode } from './aircraft-tariff-code.util';
 import type { BillingCurrency } from './billing-currency.util';
@@ -205,6 +206,7 @@ export function pickBhsPackagePriceEntry(
   flightAircraft: string,
   categoryOfFlight: string,
   tariffCode?: string | null,
+  icaoOf?: (aircraftType: string) => string | null,
 ): BhsPackagePriceRow | null {
   const priced = entries.filter(
     (entry) => entry.price != null && Number.isFinite(Number(entry.price)) && Number(entry.price) > 0,
@@ -265,6 +267,19 @@ export function pickBhsPackagePriceEntry(
     });
     if (familyHits.length === 1) return familyHits[0];
     if (familyHits.length > 1) return pickBaseHandlingBand(familyHits, categoryOfFlight);
+  }
+
+  if (icaoOf) {
+    const categoryPriced = priced.filter((entry) =>
+      sameFlightCategory(entry.category, categoryOfFlight),
+    );
+    const categoryPeers = selectSharedIcaoRateCards(categoryPriced, flightAircraft, icaoOf);
+    const peers =
+      categoryPeers.length > 0
+        ? categoryPeers
+        : selectSharedIcaoRateCards(priced, flightAircraft, icaoOf);
+    if (peers.length === 1) return peers[0];
+    if (peers.length > 1) return pickBaseHandlingBand(peers, categoryOfFlight);
   }
 
   const letter = String(tariffCode ?? '').trim().toUpperCase();

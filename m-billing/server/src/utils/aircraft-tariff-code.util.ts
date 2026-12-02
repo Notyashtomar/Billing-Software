@@ -9,6 +9,8 @@ export type AircraftMasterTariffRow = {
   icaoCode?: string | null;
   categoryCode?: string | null;
   stationCode?: string | null;
+  /** "Yes" on the aircraft master status column. Blank counts as active. */
+  activeSecondary?: string | null;
 };
 
 const AERODROME_LETTER = /^[A-F]$/;
@@ -47,6 +49,49 @@ function stationBonus(row: AircraftMasterTariffRow, stationCode: string | undefi
   const rowStation = String(row.stationCode ?? '').trim().toUpperCase();
   if (station && rowStation === station) return 20;
   return 0;
+}
+
+function rowIsActive(row: AircraftMasterTariffRow): boolean {
+  const flag = String(row.activeSecondary ?? '').trim().toLowerCase();
+  if (!flag) return true;
+  return flag === 'yes' || flag === 'y' || flag === 'active' || flag === 'true' || flag === '1';
+}
+
+/**
+ * ICAO value stored on Aircraft Master for this type (wake letter "C" or
+ * designator "A321"). Exact type wins over a shorter parent. Blank ICAO
+ * is not filled from the category code — that column is a separate field.
+ */
+export function resolveStoredIcaoCode(
+  aircraftType: string,
+  rows: AircraftMasterTariffRow[],
+  stationCode?: string,
+): string | null {
+  const flightKeys = lookupKeys(aircraftType);
+  if (flightKeys.length === 0 || rows.length === 0) return null;
+
+  let bestCode = '';
+  let bestScore = 0;
+  for (const row of rows) {
+    const code = String(row.icaoCode ?? '').trim().toUpperCase();
+    if (!code) continue;
+    const keys = lookupKeys(String(row.aircraftType ?? ''));
+    for (const key of keys) {
+      let score = 0;
+      if (flightKeys.some((flightKey) => flightKey === key)) score = 10000 + key.length;
+      else if (flightKeys.some((flightKey) => flightKey.startsWith(key) && key.length >= 4)) {
+        score = 1000 + key.length;
+      }
+      if (score <= 0) continue;
+      score += stationBonus(row, stationCode);
+      if (rowIsActive(row)) score += 50;
+      if (score > bestScore) {
+        bestScore = score;
+        bestCode = code;
+      }
+    }
+  }
+  return bestCode || null;
 }
 
 /**
