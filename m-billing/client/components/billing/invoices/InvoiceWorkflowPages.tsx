@@ -12,6 +12,7 @@ import {
   resolveDefaultBillingPeriod,
   readLoginStationCode,
 } from '@/lib/billing-default-period';
+import { FRIS_SESSION_UPDATED_EVENT } from '@/lib/fris-session';
 import {
   AlertCircle,
   Archive,
@@ -813,8 +814,25 @@ export function InvoiceDraftsPage({ api }: Props) {
 
   const [stationCode, setStationCode] = useState('');
   useEffect(() => {
-    setStationCode(readLoginStationCode());
-  }, []);
+    const syncStation = () => {
+      const next = readLoginStationCode();
+      setStationCode((prev) => {
+        if (prev && next && prev !== next) {
+          void load();
+        }
+        return next;
+      });
+    };
+    syncStation();
+    window.addEventListener(FRIS_SESSION_UPDATED_EVENT, syncStation);
+    window.addEventListener('storage', syncStation);
+    window.addEventListener('pageshow', syncStation);
+    return () => {
+      window.removeEventListener(FRIS_SESSION_UPDATED_EVENT, syncStation);
+      window.removeEventListener('storage', syncStation);
+      window.removeEventListener('pageshow', syncStation);
+    };
+  }, [load]);
   const hideMaas = isDelhiStation(stationCode);
 
   const categoryGroups = useMemo(
@@ -972,7 +990,34 @@ export function InvoiceDraftsPage({ api }: Props) {
     setDownloadingMonthKey(month.key);
     setActionMsg('');
     try {
-      const sorted = [...month.invoices].sort((a, b) => {
+      const station = readLoginStationCode();
+      setStationCode(station);
+      let invoices = month.invoices.filter((inv) => invoiceMatchesStation(inv, station));
+      if (invoices.length !== month.invoices.length) {
+        const res = await api.listInvoiceDrafts();
+        const nextRows = (res.data ?? []) as BillingInvoiceHeader[];
+        setRows(nextRows);
+        setSelected(new Set());
+        invoices = nextRows.filter(
+          (row) =>
+            resolveDraftInvoiceCategory(row) === selectedCategory &&
+            draftPeriodYearMonth(row) === month.key &&
+            billingPeriodOverlaps(
+              row.billingPeriodStart,
+              row.billingPeriodEnd,
+              periodFrom,
+              periodTo,
+            ) &&
+            invoiceMatchesStation(row, station),
+        );
+      }
+      if (invoices.length === 0) {
+        setActionMsg(
+          `No ${selectedCategory ?? ''} drafts for ${station || 'this station'} in ${month.label}.`,
+        );
+        return;
+      }
+      const sorted = [...invoices].sort((a, b) => {
         const airline = String(a.customerCode ?? '').localeCompare(String(b.customerCode ?? ''));
         if (airline !== 0) return airline;
         return String(a.draftNumber ?? '').localeCompare(String(b.draftNumber ?? ''));
@@ -985,12 +1030,15 @@ export function InvoiceDraftsPage({ api }: Props) {
         return;
       }
       const category = (selectedCategory ?? 'invoices').toLowerCase();
-      const station = (stationCode || 'station').trim().toLowerCase();
+      const stationFile = (station || 'station').trim().toLowerCase();
       const monthAbbr = monthAbbrevFromKey(month.key);
-      const fileName = `${station}-${category}-${monthAbbr}.pdf`;
+      const fileName = `${stationFile}-${category}-${monthAbbr}.pdf`;
       await api.downloadCombinedInvoicePdfs(ids, fileName);
+      const airlineCount = new Set(
+        sorted.map((inv) => String(inv.customerCode ?? '').trim().toUpperCase() || 'UNKNOWN'),
+      ).size;
       setActionMsg(
-        `Downloaded combined ${category} PDF for ${month.label} — ${ids.length} invoice${ids.length === 1 ? '' : 's'} across ${month.airlineCount} airline${month.airlineCount === 1 ? '' : 's'}.`,
+        `Downloaded combined ${category} PDF for ${month.label} — ${ids.length} invoice${ids.length === 1 ? '' : 's'} across ${airlineCount} airline${airlineCount === 1 ? '' : 's'}.`,
       );
     } catch (e) {
       setActionMsg(
@@ -2216,6 +2264,13 @@ function groupDraftsByCategory(invoices: BillingInvoiceHeader[]): DraftCategoryG
     invoiceCount: counts[key].count,
     totalInclTax: counts[key].total,
   }));
+}
+
+function invoiceMatchesStation(invoice: BillingInvoiceHeader, stationCode: string): boolean {
+  const station = stationCode.trim().toUpperCase();
+  const invoiceStation = String(invoice.stationCode ?? '').trim().toUpperCase();
+  if (!station || !invoiceStation) return true;
+  return invoiceStation === station;
 }
 
 function draftPeriodYearMonth(invoice: BillingInvoiceHeader): string {
