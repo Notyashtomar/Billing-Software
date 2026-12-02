@@ -1282,6 +1282,12 @@ export const BillingPreparationRecordSchema = SchemaFactory.createForClass(
 BillingPreparationRecordSchema.index({ stationCode: 1, status: 1, billingPeriodStart: 1 });
 BillingPreparationRecordSchema.index({
   stationCode: 1,
+  billingPeriodStart: 1,
+  sourceType: 1,
+  status: 1,
+});
+BillingPreparationRecordSchema.index({
+  stationCode: 1,
   ownerUserId: 1,
   status: 1,
   billingPeriodStart: 1,

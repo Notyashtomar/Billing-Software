@@ -257,6 +257,7 @@ export function PreparationPage({ api }: Props) {
   const [scopedCancelledErrorCount, setScopedCancelledErrorCount] = useState(0);
   const [fetchedLineTotal, setFetchedLineTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadedKey, setLoadedKey] = useState('');
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   /** When true, Mark ready applies to every row matching the current tab filters. */
@@ -435,7 +436,10 @@ export function PreparationPage({ api }: Props) {
     return map;
   }, [flightGroups]);
 
+  const listRequestKey = `${backendStatus}|${from}|${to}|${customerCode}|${isCustomTab ? 'custom' : 'flights'}`;
+
   const load = useCallback(async () => {
+    const requestKey = listRequestKey;
     setLoading(true);
     setError('');
     try {
@@ -474,6 +478,7 @@ export function PreparationPage({ api }: Props) {
       );
       setScopedReadyCount(Number(meta.scopedReadyCount ?? 0) || 0);
       setFetchedLineTotal(Number(meta.total ?? 0) || 0);
+      setLoadedKey(requestKey);
       setSelected(new Set());
       setSelectAllMatching(false);
     } catch (e) {
@@ -481,7 +486,7 @@ export function PreparationPage({ api }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [api, backendStatus, isCustomTab, from, to, customerCode]);
+  }, [api, backendStatus, isCustomTab, from, to, customerCode, listRequestKey]);
 
   useEffect(() => {
     void load();
@@ -1482,7 +1487,7 @@ export function PreparationPage({ api }: Props) {
           }}
         />
         </div>
-      ) : loading ? (
+      ) : loading && loadedKey !== listRequestKey ? (
         <div
           className={`${billingUi.card} flex min-h-[220px] flex-col items-center justify-center gap-3 p-8 text-center`}
           role="status"
