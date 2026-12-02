@@ -133,14 +133,105 @@ export function rateCardTokenCoversFlight(flightAircraft: string, token: string)
 function flightCoveredByRateCard(
   flightAircraft: string,
   rows: RateCardAircraftRow[],
+  icaoOf?: (aircraftType: string) => string | null,
 ): boolean {
   const flightKey = canonicalAircraftType(flightAircraft);
   if (!flightKey) return true;
-  return rows.some((row) => {
+  const direct = rows.some((row) => {
     const tokens = rateCardAircraftTokens(String(row.aircraftType ?? ''));
     if (tokens.length === 0) return true;
     return tokens.some((token) => rateCardTokenCoversFlight(flightAircraft, token));
   });
+  if (direct || !icaoOf) return direct;
+  return coveredBySharedIcao(flightAircraft, rows, icaoOf);
+}
+
+const WAKE_ICAO_LETTER = /^[A-F]$/;
+
+function wakeFamilyStem(value: string): string {
+  const compact = canonicalAircraftType(value);
+  const family = aircraftPriceFamily(value);
+  return (family || compact).slice(0, 3);
+}
+
+function lookupKeys(raw: string): string[] {
+  const compact = compactAircraftType(raw);
+  const keys: string[] = [];
+  const add = (key: string) => {
+    if (key.length >= 3 && !keys.includes(key)) keys.push(key);
+  };
+  add(compact);
+  add(compact.replace(/^B(?=\d)/, ''));
+  return keys;
+}
+
+export type AircraftIcaoSource = {
+  aircraftType?: string | null;
+  icaoCode?: string | null;
+  activeSecondary?: string | null;
+};
+
+/** Same Aircraft Master lookup billing uses when a flight borrows a rate. */
+export function createAircraftIcaoLookup(
+  rows: AircraftIcaoSource[],
+): (aircraftType: string) => string | null {
+  return (aircraftType: string) => {
+    const flightKeys = lookupKeys(aircraftType);
+    if (flightKeys.length === 0) return null;
+    let bestCode = '';
+    let bestScore = 0;
+    for (const row of rows) {
+      const code = String(row.icaoCode ?? '').trim().toUpperCase();
+      if (!code) continue;
+      const active = String(row.activeSecondary ?? '').trim().toLowerCase();
+      const isActive = !active || active === 'yes' || active === 'y' || active === 'active';
+      for (const key of lookupKeys(String(row.aircraftType ?? ''))) {
+        let score = 0;
+        if (flightKeys.some((flightKey) => flightKey === key)) score = 10000 + key.length;
+        else if (flightKeys.some((flightKey) => flightKey.startsWith(key) && key.length >= 4)) {
+          score = 1000 + key.length;
+        }
+        if (score <= 0) continue;
+        if (isActive) score += 50;
+        if (score > bestScore) {
+          bestScore = score;
+          bestCode = code;
+        }
+      }
+    }
+    return bestCode || null;
+  };
+}
+
+/**
+ * A flight is covered when the only priced stem on its ICAO is already on the
+ * card (A321-200 uses an A320 card that stores ICAO C). Two stems with their
+ * own cards stay separate.
+ */
+function coveredBySharedIcao(
+  flightAircraft: string,
+  rows: RateCardAircraftRow[],
+  icaoOf: (aircraftType: string) => string | null,
+): boolean {
+  const flightIcao = String(icaoOf(canonicalAircraftType(flightAircraft)) ?? icaoOf(flightAircraft) ?? '')
+    .trim()
+    .toUpperCase();
+  if (!flightIcao) return false;
+  const wakeLetter = WAKE_ICAO_LETTER.test(flightIcao);
+  const flightStem = wakeFamilyStem(flightAircraft);
+  const families = new Set<string>();
+  for (const row of rows) {
+    for (const token of rateCardAircraftTokens(String(row.aircraftType ?? ''))) {
+      const icao = String(icaoOf(canonicalAircraftType(token)) ?? icaoOf(token) ?? '')
+        .trim()
+        .toUpperCase();
+      if (!icao || icao !== flightIcao) continue;
+      if (wakeLetter && wakeFamilyStem(token) !== flightStem) continue;
+      const family = aircraftPriceFamily(token) || canonicalAircraftType(token);
+      if (family) families.add(family);
+    }
+  }
+  return families.size === 1;
 }
 
 const MAX_FLIGHT_NUMBERS = 40;
@@ -156,6 +247,7 @@ export function findFlightsMissingRateCardAircraft(input: {
   periodTo: string;
   rateCardRows: RateCardAircraftRow[];
   flights: ScheduledFlightAircraft[];
+  icaoOf?: (aircraftType: string) => string | null;
 }): MissingRateCardAircraftGap[] {
   const covering = input.rateCardRows.filter((row) =>
     rowCoversBillingMonth(row, input.periodFrom, input.periodTo),
@@ -166,7 +258,7 @@ export function findFlightsMissingRateCardAircraft(input: {
     if (flight.cancelled) continue;
     const aircraftType = String(flight.aircraftType ?? '').trim();
     if (!aircraftType) continue;
-    if (flightCoveredByRateCard(aircraftType, covering)) continue;
+    if (flightCoveredByRateCard(aircraftType, covering, input.icaoOf)) continue;
 
     const flightNo = String(flight.flightNo ?? '').trim();
     const key = canonicalAircraftType(aircraftType);

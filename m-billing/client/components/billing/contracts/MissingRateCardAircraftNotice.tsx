@@ -7,6 +7,7 @@ import type { BillingSourceRow } from '@/lib/billing-shared/billing-sources';
 import { resolveDefaultBillingPeriod } from '@/lib/billing-default-period';
 import { stripCancelledFlightPrefix } from '@/lib/billing-shared/preparation-flight-display';
 import {
+  createAircraftIcaoLookup,
   findFlightsMissingRateCardAircraft,
   type MissingRateCardAircraftGap,
 } from '@/lib/billing-shared/missing-rate-card-aircraft';
@@ -151,6 +152,7 @@ export function MissingRateCardAircraftNotice({
     [stationCode],
   );
   const [flights, setFlights] = useState<ReturnType<typeof flightFromSource>[] | null>(null);
+  const [icaoOf, setIcaoOf] = useState<((aircraftType: string) => string | null) | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
@@ -159,13 +161,15 @@ export function MissingRateCardAircraftNotice({
     setLoading(true);
     setFailed(false);
     setFlights(null);
-    void api
-      .listScheduledFlights({
+    void Promise.all([
+      api.listScheduledFlights({
         from: period.from,
         to: period.to,
         customerCode,
-      })
-      .then((res) => {
+      }),
+      api.listAircraftMaster().catch(() => null),
+    ])
+      .then(([res, master]) => {
         if (cancelled) return;
         const rows = res.data?.rows;
         if (!Array.isArray(rows)) {
@@ -173,6 +177,8 @@ export function MissingRateCardAircraftNotice({
           return;
         }
         setFlights(rows.map(flightFromSource));
+        const catalog = master?.data;
+        setIcaoOf(Array.isArray(catalog) ? createAircraftIcaoLookup(catalog) : null);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -194,8 +200,9 @@ export function MissingRateCardAircraftNotice({
       periodTo: period.to,
       rateCardRows,
       flights,
+      ...(icaoOf ? { icaoOf } : {}),
     });
-  }, [airlineName, customerCode, flights, period.from, period.to, rateCardRows]);
+  }, [airlineName, customerCode, flights, icaoOf, period.from, period.to, rateCardRows]);
 
   useEffect(() => {
     if (!stationCode || flights == null) return;

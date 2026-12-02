@@ -1,6 +1,7 @@
 import {
   priceCardIsTariffCode,
   resolveAircraftTariffCode,
+  resolveStoredIcaoCode,
 } from './aircraft-tariff-code.util';
 
 describe('resolveAircraftTariffCode', () => {
@@ -52,6 +53,28 @@ describe('resolveAircraftTariffCode', () => {
     expect(resolveAircraftTariffCode('B787-9', master, 'HYD')).toBe('E');
     expect(resolveAircraftTariffCode('B777', master, 'HYD')).toBe('E');
     expect(resolveAircraftTariffCode('B787', master, 'HYD')).toBe('E');
+  });
+});
+
+describe('resolveStoredIcaoCode', () => {
+  const rows = [
+    { aircraftType: 'A320', icaoCode: 'C', categoryCode: 'C', activeSecondary: 'Yes' },
+    { aircraftType: 'A321-200', icaoCode: 'C', categoryCode: 'A', activeSecondary: 'Yes' },
+    { aircraftType: 'A330', icaoCode: 'A330', categoryCode: 'C', activeSecondary: 'Yes' },
+    { aircraftType: 'A330-300', icaoCode: 'E', categoryCode: 'A', activeSecondary: 'Yes' },
+    { aircraftType: 'A321', icaoCode: 'Z', categoryCode: 'C', activeSecondary: 'No' },
+    { aircraftType: 'A321', icaoCode: 'C', categoryCode: 'C', activeSecondary: 'Yes' },
+  ];
+
+  it('keeps the stored ICAO, including a shared wake letter', () => {
+    expect(resolveStoredIcaoCode('A321-200', rows)).toBe('C');
+    expect(resolveStoredIcaoCode('A320', rows)).toBe('C');
+    expect(resolveStoredIcaoCode('A321', rows)).toBe('C');
+  });
+
+  it('does not replace a designator with the category letter', () => {
+    expect(resolveStoredIcaoCode('A330', rows)).toBe('A330');
+    expect(resolveStoredIcaoCode('A330-300', rows)).toBe('E');
   });
 });
 

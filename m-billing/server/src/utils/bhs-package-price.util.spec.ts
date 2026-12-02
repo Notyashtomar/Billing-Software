@@ -172,6 +172,36 @@ describe('resolveBhsScheduledUnitPrice', () => {
     expect(pickBhsPackagePriceEntry(rows, 'B77F', 'International')?.price).toBe(204994.08);
   });
 
+  it('uses the A320 price for A321-200 when both store the same ICAO', () => {
+    const rows = [
+      { aircraftType: 'A320', category: 'Int', price: 1608, validFrom: '2026-07-01' },
+      { aircraftType: 'A330', category: 'Int', price: 3282, validFrom: '2026-07-01' },
+    ];
+    const icaoOf = (aircraftType: string) => {
+      const compact = aircraftType.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (compact.startsWith('A32')) return 'C';
+      if (compact.startsWith('A330')) return 'A330';
+      return null;
+    };
+    expect(pickBhsPackagePriceEntry(rows, 'A321-200', 'International', null, icaoOf)?.price).toBe(
+      1608,
+    );
+    expect(pickBhsPackagePriceEntry(rows, 'A321-200', 'International')).toBeNull();
+  });
+
+  it('does not mix different prices that share only a wake-letter ICAO', () => {
+    const rows = [
+      { aircraftType: 'A320', category: 'Int', price: 1608, validFrom: '2026-07-01' },
+      { aircraftType: 'A321', category: 'Int', price: 2100, validFrom: '2026-07-01' },
+      { aircraftType: 'Q400', category: 'Int', price: 900, validFrom: '2026-07-01' },
+    ];
+    const icaoOf = () => 'C';
+    expect(pickBhsPackagePriceEntry(rows, 'A321-200', 'International', 'C', icaoOf)?.price).toBe(
+      2100,
+    );
+    expect(pickBhsPackagePriceEntry(rows, 'A32N', 'International', null, icaoOf)).toBeNull();
+  });
+
   it('uses the ICAO code card when the flight type is not on the rate card', () => {
     const rows = [
       { aircraftType: 'Code C', category: 'Int', price: 58000, validFrom: '2025-05-15' },

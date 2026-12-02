@@ -5,6 +5,7 @@ import {
   pickBestRateCardForFlight,
   rateCardMatchesFlightAircraft,
   rateCardMatchesFlightCategory,
+  selectSharedIcaoRateCards,
 } from './aircraft-type-match.util';
 
 describe('aircraft-type-match.util', () => {
@@ -98,6 +99,38 @@ describe('aircraft-type-match.util', () => {
     expect(pickBestRateCardForFlight([international, cargo], 'A330', 'International')?.category).toBe(
       'Int',
     );
+  });
+
+  it('borrows the same-ICAO price when the airline has one stem on that code', () => {
+    const icaoOf = (aircraftType: string) => {
+      const compact = aircraftType.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (compact.startsWith('A32')) return 'C';
+      if (compact.startsWith('A330')) return 'A330';
+      if (compact.startsWith('Q400')) return 'C';
+      return null;
+    };
+    const cards = [
+      { aircraftType: 'A320', category: 'Int', validFrom: '2026-07-01', price: 1608 },
+      { aircraftType: 'A330', category: 'Int', validFrom: '2026-07-01', price: 3282 },
+      { aircraftType: 'Q400', category: 'Int', validFrom: '2026-07-01', price: 900 },
+    ];
+    expect(selectSharedIcaoRateCards(cards, 'A321-200', icaoOf).map((card) => card.aircraftType)).toEqual([
+      'A320',
+    ]);
+    expect(pickBestRateCardForFlight(cards, 'A321-200', 'International', icaoOf)?.aircraftType).toBe(
+      'A320',
+    );
+    expect(pickBestRateCardForFlight(cards, 'A321-200', 'International')?.aircraftType).toBeUndefined();
+  });
+
+  it('keeps separate prices when two stems on the same ICAO are priced apart', () => {
+    const icaoOf = () => 'C';
+    const cards = [
+      { aircraftType: 'A320', category: 'Int', validFrom: '2026-07-01', price: 1608 },
+      { aircraftType: 'A321', category: 'Int', validFrom: '2026-07-01', price: 2100 },
+    ];
+    expect(selectSharedIcaoRateCards(cards, 'A32N', icaoOf)).toEqual([]);
+    expect(pickBestRateCardForFlight(cards, 'A321-200', 'Int', icaoOf)?.aircraftType).toBe('A321');
   });
 
   it('matches rate-card category using departure-side resolution', () => {

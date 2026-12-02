@@ -41,6 +41,7 @@ import {
 } from '../../utils/aircraft-type-match.util';
 import {
   resolveAircraftTariffCode,
+  resolveStoredIcaoCode,
   type AircraftMasterTariffRow,
 } from '../../utils/aircraft-tariff-code.util';
 import {
@@ -94,6 +95,7 @@ type EnrichmentCache = {
   bhsEntriesByCustomer: Map<string, Array<BillingPriceCardAirline & { _id?: unknown }>>;
   stationCode?: string;
   aircraftMaster: AircraftMasterTariffRow[];
+  icaoOf?: (aircraftType: string) => string | null;
   rafAdhoc: Array<{
     label: string;
     stationCode: string;
@@ -326,12 +328,12 @@ export class BillingSourceEnrichmentService {
             })
             .lean()
         : Promise.resolve([]),
-      needsBhs
+      needsBhs || needsRateCards
         ? this.aircraftMasterModel
             .find({
               stationCode: { $in: stationCode ? [stationCode, 'GLOBAL'] : ['GLOBAL'] },
             })
-            .select('aircraftType icaoCode categoryCode stationCode')
+            .select('aircraftType icaoCode categoryCode stationCode activeSecondary')
             .lean()
         : Promise.resolve([]),
     ]);
@@ -596,7 +598,25 @@ export class BillingSourceEnrichmentService {
       candidates,
       flightAircraft,
       categoryOfFlight,
+      this.storedIcaoOf(cache),
     );
+  }
+
+  /** Aircraft Master ICAO for a type. Memoized for the enrichment batch. */
+  private storedIcaoOf(cache: EnrichmentCache): (aircraftType: string) => string | null {
+    if (cache.icaoOf) return cache.icaoOf;
+    const rows = cache.aircraftMaster ?? [];
+    const memo = new Map<string, string | null>();
+    const icaoOf = (aircraftType: string) => {
+      const key = aircraftType.trim().toUpperCase();
+      if (!key) return null;
+      if (memo.has(key)) return memo.get(key) ?? null;
+      const code = resolveStoredIcaoCode(aircraftType, rows, cache.stationCode);
+      memo.set(key, code);
+      return code;
+    };
+    cache.icaoOf = icaoOf;
+    return icaoOf;
   }
 
   /** A contract covering this date that was not marked expired (retired). */
@@ -770,6 +790,7 @@ export class BillingSourceEnrichmentService {
       flightAircraft,
       categoryOfFlight,
       tariffCode,
+      this.storedIcaoOf(cache),
     );
   }
 

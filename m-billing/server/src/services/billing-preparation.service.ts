@@ -36,6 +36,10 @@ import {
   RawFlightDataRead,
   RawFlightDataReadDocument,
 } from '../schemas/operational.schemas';
+import {
+  PREPARATION_MULTI_LINE_SOURCE_TYPES,
+  mergePreparationStatusCounts,
+} from '../utils/preparation-status-counts';
 import { ValidationEngineService } from '../engines/validation-engine.service';
 import { AuditEngineService } from '../engines/audit-engine.service';
 import {
@@ -217,14 +221,12 @@ export class BillingPreparationService {
     const [
       items,
       total,
-      tabCounts,
       scopedTabCounts,
       scopedCustomCount,
       scopedCancelledCounts,
     ] = await Promise.all([
       this.listPageNewestFirst(visibleFilter, skip, limit),
       this.preparationModel.countDocuments(visibleFilter),
-      this.countByStatus(ctx),
       this.countByStatusScoped(scopeFilter),
       this.preparationModel.countDocuments({
         ...scopeFilter,
@@ -256,7 +258,7 @@ export class BillingPreparationService {
       page,
       limit,
       {
-        tabCounts,
+        tabCounts: { ...scopedTabCounts, custom: scopedCustomCount },
         scopedTabCounts: { ...scopedTabCounts, custom: scopedCustomCount },
         scopedReadyCount,
         scopedTotal,
@@ -279,16 +281,12 @@ export class BillingPreparationService {
     const keys = await this.preparationModel
       .find(filter)
       .select({ updatedAt: 1 })
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
       .lean<Array<{ _id: Types.ObjectId; updatedAt?: Date }>>();
 
-    keys.sort((a, b) => {
-      const aTime = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
-      const bTime = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
-      if (bTime !== aTime) return bTime - aTime;
-      return String(b._id).localeCompare(String(a._id));
-    });
-
-    const pageIds = keys.slice(skip, skip + limit).map((row) => row._id);
+    const pageIds = keys.map((row) => row._id);
     if (pageIds.length === 0) return [];
 
     const docs = await this.preparationModel
@@ -2705,20 +2703,45 @@ export class BillingPreparationService {
     });
   }
 
-  private async countByStatus(ctx: StationScopeContext) {
-    const base = withPreparationVisibility(StationScope.filter({}, ctx));
-    return this.countByStatusScoped(base);
-  }
-
   private async countByStatusScoped(
     scopeFilter: Record<string, unknown>,
+  ): Promise<Record<string, number>> {
+    const [lineCounts, flightCounts] = await Promise.all([
+      this.countLinesByStatus({
+        ...scopeFilter,
+        sourceType: { $nin: ['custom', ...PREPARATION_MULTI_LINE_SOURCE_TYPES] },
+      }),
+      this.countFlightsByStatus({
+        ...scopeFilter,
+        sourceType: { $in: [...PREPARATION_MULTI_LINE_SOURCE_TYPES] },
+      }),
+    ]);
+    return mergePreparationStatusCounts(
+      [lineCounts, flightCounts],
+      PREPARATION_STATUSES,
+    );
+  }
+
+  /** One document is one flight. No snapshot fields are read. */
+  private async countLinesByStatus(
+    match: Record<string, unknown>,
+  ): Promise<Record<string, number>> {
+    const grouped = await this.preparationModel.aggregate<{
+      _id: string;
+      count: number;
+    }>([{ $match: match }, { $group: { _id: '$status', count: { $sum: 1 } } }]);
+    return this.statusCountsFromGroups(grouped);
+  }
+
+  /** ADS, equipment, and manpower collapse to one flight before the status total. */
+  private async countFlightsByStatus(
+    match: Record<string, unknown>,
   ): Promise<Record<string, number>> {
     const grouped = await this.preparationModel.aggregate<{
       _id: string;
       count: number;
     }>([
-      // Custom bills have their own Preparation tab — keep status badges BHS/ADS-clean.
-      { $match: { ...scopeFilter, sourceType: { $ne: 'custom' } } },
+      { $match: match },
       {
         $addFields: {
           prepSerial: {
@@ -2843,14 +2866,19 @@ export class BillingPreparationService {
       { $group: { _id: { status: '$status', flightKey: '$flightKey' } } },
       { $group: { _id: '$_id.status', count: { $sum: 1 } } },
     ]);
+    return this.statusCountsFromGroups(grouped);
+  }
+
+  private statusCountsFromGroups(
+    grouped: Array<{ _id: string; count: number }>,
+  ): Record<string, number> {
     const result = Object.fromEntries(
       PREPARATION_STATUSES.map((status) => [status, 0]),
     );
     for (const row of grouped) {
       if (
         row._id &&
-        PREPARATION_STATUSES.includes(row._id as (typeof PREPARATION_STATUSES)[number],
-        )
+        PREPARATION_STATUSES.includes(row._id as (typeof PREPARATION_STATUSES)[number])
       ) {
         result[row._id] = row.count;
       }
