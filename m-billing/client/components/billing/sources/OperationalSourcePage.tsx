@@ -680,6 +680,37 @@ function groupAdsRowsByFlight(lines: BillingSourceRow[]): BillingSourceRow[] {
   return result;
 }
 
+type SummaryChipFilter = 'all' | 'sent' | 'unsent' | 'eligible' | 'errors' | 'ready';
+
+const SUMMARY_CHIP_LABEL: Record<Exclude<SummaryChipFilter, 'all'>, string> = {
+  sent: 'sent',
+  unsent: 'unsent',
+  eligible: 'eligible',
+  errors: 'with validation errors',
+  ready: 'ready',
+};
+
+const summaryChipBase =
+  'rounded-full px-3 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+
+/** Same predicates the summary chips count with, applied row by row. */
+function rowMatchesSummaryChip(row: BillingSourceRow, filter: SummaryChipFilter): boolean {
+  switch (filter) {
+    case 'sent':
+      return Boolean(row.sentToPreparation);
+    case 'unsent':
+      return !row.sentToPreparation;
+    case 'eligible':
+      return row.billingEligibility.eligible;
+    case 'errors':
+      return !row.validationStatus.passed;
+    case 'ready':
+      return row.billingEligibility.eligible && row.validationStatus.passed;
+    default:
+      return true;
+  }
+}
+
 function sourcePageReturnPath(
   fetchMethod: OperationalSourceConfig['fetchMethod'],
 ): string {
@@ -801,6 +832,8 @@ export function OperationalSourcePage({ api, config }: Props) {
   const searchSubmitted = sourceSlice.searchSubmitted;
   const columnFilters = sourceSlice.columnFilters;
   const [adsErrorsOnly, setAdsErrorsOnly] = useState(false);
+  /** Summary chip filter (Total / Sent / Unsent / Eligible / Errors / Ready). */
+  const [summaryFilter, setSummaryFilter] = useState<SummaryChipFilter>('all');
   const [statFilters, setStatFilters] = useState<Set<BillingScheduledFlightStatKey>>(new Set());
   const [adsBriefFilters, setAdsBriefFilters] = useState<Set<BillingAdsBriefKey>>(new Set());
   const [adsMasterFilter, setAdsMasterFilter] = useState<{
@@ -921,6 +954,7 @@ export function OperationalSourcePage({ api, config }: Props) {
           setAdsMasterFilter(null);
           setRafEquipmentFilters(new Set());
           setAdsErrorsOnly(false);
+          setSummaryFilter('all');
           setColumnFilters(EMPTY_COLUMN_FILTERS);
         }
         return true;
@@ -1362,7 +1396,8 @@ export function OperationalSourcePage({ api, config }: Props) {
     return filterBillingRowsByRafEquipmentCodes(sourceRows, rafEquipmentFilters);
   }, [config.fetchMethod, sourceRows, rafEquipmentFilters]);
 
-  const rows = useMemo(() => {
+  /** Table rows before the summary chip filter — the chips count against this set. */
+  const rowsBeforeSummaryFilter = useMemo(() => {
     if (config.fetchMethod === 'listScheduledFlights') {
       return sortBillingRowsUnsentFirst(
         filterBillingRowsByStatCategories(sourceRows, statFilters),
@@ -1398,6 +1433,14 @@ export function OperationalSourcePage({ api, config }: Props) {
     rafRowsBeforeColumnFilter,
   ]);
 
+  const rows = useMemo(
+    () =>
+      summaryFilter === 'all'
+        ? rowsBeforeSummaryFilter
+        : rowsBeforeSummaryFilter.filter((r) => rowMatchesSummaryChip(r, summaryFilter)),
+    [rowsBeforeSummaryFilter, summaryFilter],
+  );
+
   const unsentRows = useMemo(
     () => rows.filter((r) => !r.sentToPreparation),
     [rows],
@@ -1409,6 +1452,17 @@ export function OperationalSourcePage({ api, config }: Props) {
   );
 
   const sentCount = sentRows.length;
+
+  /** Chip counts stay stable while a chip filter is active. */
+  const chipCounts = useMemo(() => {
+    let sent = 0;
+    let unsent = 0;
+    for (const r of rowsBeforeSummaryFilter) {
+      if (r.sentToPreparation) sent += 1;
+      else unsent += 1;
+    }
+    return { sent, unsent };
+  }, [rowsBeforeSummaryFilter]);
 
   const scheduledFlightStats = useMemo(() => {
     if (config.fetchMethod !== 'listScheduledFlights') return null;
@@ -1549,11 +1603,19 @@ export function OperationalSourcePage({ api, config }: Props) {
 
   const toggleAdsErrorsFilter = () => {
     setAdsErrorsOnly((prev) => !prev);
+    setSummaryFilter('all');
     setSelected(new Set());
   };
 
   const clearAdsErrorsFilter = () => {
     setAdsErrorsOnly(false);
+    setSelected(new Set());
+  };
+
+  /** Click a summary chip to filter the table to that bucket; click again (or Total) to clear. */
+  const toggleSummaryFilter = (next: SummaryChipFilter) => {
+    setSummaryFilter((prev) => (prev === next || next === 'all' ? 'all' : next));
+    if (config.fetchMethod === 'listAds') setAdsErrorsOnly(false);
     setSelected(new Set());
   };
 
@@ -1571,12 +1633,13 @@ export function OperationalSourcePage({ api, config }: Props) {
 
   const summary = useMemo(() => {
     if (config.fetchMethod === 'listScheduledFlights') {
-      const eligible = rows.filter((r) => r.billingEligibility.eligible).length;
-      const errors = rows.filter((r) => !r.validationStatus.passed).length;
-      const ready = rows.filter(
+      const base = rowsBeforeSummaryFilter;
+      const eligible = base.filter((r) => r.billingEligibility.eligible).length;
+      const errors = base.filter((r) => !r.validationStatus.passed).length;
+      const ready = base.filter(
         (r) => r.billingEligibility.eligible && r.validationStatus.passed,
       ).length;
-      return { total: rows.length, eligible, errors, ready };
+      return { total: base.length, eligible, errors, ready };
     }
     if (config.fetchMethod === 'listAds') {
       // Flight counts follow the equipment palette and the category tiles.
@@ -1609,7 +1672,7 @@ export function OperationalSourcePage({ api, config }: Props) {
     return data?.summary;
   }, [
     config.fetchMethod,
-    rows,
+    rowsBeforeSummaryFilter,
     sourceRows,
     adsBriefFilters,
     adsMasterFilter,
@@ -2098,8 +2161,16 @@ export function OperationalSourcePage({ api, config }: Props) {
     );
     if (!ok) return;
     // ADS: unsend every already-sent line across the visible flights.
+    const visibleAdsFlightKeys = new Set(
+      sentRows.map((r) => billingAdsFlightKey(r) || adsLineKey(r)),
+    );
     const rowsToUnsend = isAds
-      ? adsLineRows.filter((l) => l.sentToPreparation)
+      ? adsLineRows.filter(
+          (l) =>
+            l.sentToPreparation &&
+            (summaryFilter === 'all' ||
+              visibleAdsFlightKeys.has(billingAdsFlightKey(l) || adsLineKey(l))),
+        )
       : sentRows;
     void unsendFromPreparation(rowsToUnsend);
   };
@@ -2109,7 +2180,8 @@ export function OperationalSourcePage({ api, config }: Props) {
       (isAds && statFilters.size > 0) ||
       (usesAdsEquipmentPalette(config.fetchMethod) &&
         (adsBriefFilters.size > 0 || adsErrorsOnly)) ||
-      (usesRafEquipmentPalette(config.fetchMethod) && rafEquipmentFilters.size > 0)) &&
+      (usesRafEquipmentPalette(config.fetchMethod) && rafEquipmentFilters.size > 0) ||
+      summaryFilter !== 'all') &&
     sourceRows.length !== rows.length;
 
   const tableFilteredByColumns =
@@ -2555,14 +2627,32 @@ export function OperationalSourcePage({ api, config }: Props) {
       ) : null}
 
       {summary && searchSubmitted ? (
-        <div className="mb-4 flex flex-wrap gap-2 text-sm">
-          <span className="rounded-full bg-gray-100 px-3 py-1">
+        <div
+          className="mb-4 flex flex-wrap gap-2 text-sm"
+          role="group"
+          aria-label="Filter table by summary"
+        >
+          <button
+            type="button"
+            onClick={() => toggleSummaryFilter('all')}
+            aria-pressed={summaryFilter === 'all' && !adsErrorsOnly}
+            title={
+              summaryFilter === 'all'
+                ? 'Showing every row'
+                : 'Clear the summary filter and show every row'
+            }
+            className={`${summaryChipBase} ${
+              summaryFilter === 'all' && !adsErrorsOnly
+                ? 'bg-gray-700 text-white ring-2 ring-gray-300 ring-offset-1'
+                : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
+            }`}
+          >
             {isAds
               ? `Flights: ${summary.total}`
               : isRaf
-                ? `Usage lines: ${rows.length}`
+                ? `Usage lines: ${rowsBeforeSummaryFilter.length}`
                 : `Total: ${summary.total}`}
-          </span>
+          </button>
           {isAds && 'usageLines' in summary && typeof summary.usageLines === 'number' ? (
             <span
               className="rounded-full bg-gray-50 px-3 py-1 text-gray-600"
@@ -2579,19 +2669,64 @@ export function OperationalSourcePage({ api, config }: Props) {
               Flights: {rafTotalFlights}
             </span>
           ) : null}
-          {supportsUnsend && sentCount > 0 ? (
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
-              Sent: {sentCount}
-            </span>
+          {supportsUnsend && (chipCounts.sent > 0 || summaryFilter === 'sent') ? (
+            <button
+              type="button"
+              onClick={() => toggleSummaryFilter('sent')}
+              aria-pressed={summaryFilter === 'sent'}
+              title={
+                summaryFilter === 'sent'
+                  ? 'Showing rows already sent to preparation — click to clear'
+                  : 'Show only rows already sent to preparation'
+              }
+              className={`${summaryChipBase} focus-visible:outline-slate-600 ${
+                summaryFilter === 'sent'
+                  ? 'bg-slate-700 text-white ring-2 ring-slate-300 ring-offset-1'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              Sent: {chipCounts.sent}
+            </button>
           ) : null}
-          {supportsUnsend && unsentRows.length > 0 ? (
-            <span className="rounded-full bg-[color:var(--billing-secondary-soft)] px-3 py-1 text-[color:var(--billing-secondary-hover)]">
-              Unsent: {unsentRows.length}
-            </span>
+          {supportsUnsend && (chipCounts.unsent > 0 || summaryFilter === 'unsent') ? (
+            <button
+              type="button"
+              onClick={() => toggleSummaryFilter('unsent')}
+              aria-pressed={summaryFilter === 'unsent'}
+              title={
+                summaryFilter === 'unsent'
+                  ? 'Showing rows not yet sent to preparation — click to clear'
+                  : 'Show only rows not yet sent to preparation'
+              }
+              className={`${summaryChipBase} focus-visible:outline-[color:var(--billing-secondary)] ${
+                summaryFilter === 'unsent'
+                  ? 'bg-[color:var(--billing-secondary)] text-white ring-2 ring-[color:var(--billing-secondary-soft)] ring-offset-1'
+                  : 'bg-[color:var(--billing-secondary-soft)] text-[color:var(--billing-secondary-hover)] hover:brightness-95'
+              }`}
+            >
+              Unsent: {chipCounts.unsent}
+            </button>
           ) : null}
-          <span className="rounded-full bg-[color:var(--billing-accent-soft)] px-3 py-1 text-[color:var(--billing-accent-strong)]">
+          <button
+            type="button"
+            onClick={() => toggleSummaryFilter('eligible')}
+            disabled={summary.eligible === 0 && summaryFilter !== 'eligible'}
+            aria-pressed={summaryFilter === 'eligible'}
+            title={
+              summaryFilter === 'eligible'
+                ? 'Showing billing-eligible rows — click to clear'
+                : summary.eligible === 0
+                  ? 'No eligible rows in current results'
+                  : 'Show only billing-eligible rows'
+            }
+            className={`${summaryChipBase} focus-visible:outline-[color:var(--billing-accent-strong)] ${
+              summaryFilter === 'eligible'
+                ? 'bg-[color:var(--billing-accent-strong)] text-white ring-2 ring-[color:var(--billing-accent-soft)] ring-offset-1'
+                : 'bg-[color:var(--billing-accent-soft)] text-[color:var(--billing-accent-strong)] hover:brightness-95'
+            }`}
+          >
             Eligible: {summary.eligible}
-          </span>
+          </button>
           {isAds ? (
             <button
               type="button"
@@ -2605,7 +2740,7 @@ export function OperationalSourcePage({ api, config }: Props) {
                     ? 'No validation errors in current results'
                     : 'Show only flights with validation errors'
               }
-              className={`rounded-full px-3 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:cursor-not-allowed disabled:opacity-50 ${
+              className={`${summaryChipBase} focus-visible:outline-red-600 ${
                 adsErrorsOnly
                   ? 'bg-red-600 text-white ring-2 ring-red-300 ring-offset-1'
                   : 'bg-red-50 text-red-800 hover:bg-red-100'
@@ -2614,14 +2749,66 @@ export function OperationalSourcePage({ api, config }: Props) {
               Errors: {summary.errors}
             </button>
           ) : (
-            <span className="rounded-full bg-red-50 px-3 py-1 text-red-800">
+            <button
+              type="button"
+              onClick={() => toggleSummaryFilter('errors')}
+              disabled={summary.errors === 0 && summaryFilter !== 'errors'}
+              aria-pressed={summaryFilter === 'errors'}
+              title={
+                summaryFilter === 'errors'
+                  ? 'Showing rows with validation errors — click to clear'
+                  : summary.errors === 0
+                    ? 'No validation errors in current results'
+                    : 'Show only rows with validation errors'
+              }
+              className={`${summaryChipBase} focus-visible:outline-red-600 ${
+                summaryFilter === 'errors'
+                  ? 'bg-red-600 text-white ring-2 ring-red-300 ring-offset-1'
+                  : 'bg-red-50 text-red-800 hover:bg-red-100'
+              }`}
+            >
               Errors: {summary.errors}
-            </span>
+            </button>
           )}
-          <span className="rounded-full bg-blue-50 px-3 py-1 text-blue-800">
+          <button
+            type="button"
+            onClick={() => toggleSummaryFilter('ready')}
+            disabled={summary.ready === 0 && summaryFilter !== 'ready'}
+            aria-pressed={summaryFilter === 'ready'}
+            title={
+              summaryFilter === 'ready'
+                ? 'Showing rows that are eligible with no validation errors — click to clear'
+                : summary.ready === 0
+                  ? 'No ready rows in current results'
+                  : 'Show only rows that are eligible with no validation errors'
+            }
+            className={`${summaryChipBase} focus-visible:outline-blue-600 ${
+              summaryFilter === 'ready'
+                ? 'bg-blue-600 text-white ring-2 ring-blue-300 ring-offset-1'
+                : 'bg-blue-50 text-blue-800 hover:bg-blue-100'
+            }`}
+          >
             Ready: {summary.ready}
-          </span>
+          </button>
         </div>
+      ) : null}
+
+      {summaryFilter !== 'all' ? (
+        <p className="mb-3 flex flex-wrap items-center gap-x-2 rounded-lg border border-[color:var(--billing-border)] bg-[color:var(--billing-surface-muted)] px-3 py-2 text-xs text-[color:var(--billing-text-secondary)]">
+          <span>
+            Showing <strong className="tabular-nums">{rows.length}</strong>{' '}
+            {SUMMARY_CHIP_LABEL[summaryFilter]} of {rowsBeforeSummaryFilter.length}{' '}
+            {isRaf ? 'usage line' : isAds ? 'flight' : 'row'}
+            {rowsBeforeSummaryFilter.length === 1 ? '' : 's'}.
+          </span>
+          <button
+            type="button"
+            onClick={() => toggleSummaryFilter('all')}
+            className="font-medium text-[color:var(--billing-primary)] underline-offset-2 hover:underline"
+          >
+            Clear filter
+          </button>
+        </p>
       ) : null}
 
       {isAds && adsErrorsOnly ? (
