@@ -23,8 +23,20 @@ import {
 import {
   BulkCreateBillingPriceCardAirlinesDto,
   ListBillingPriceCardAirlinesQueryDto,
+  RevisePriceCardsDto,
   UpdateBillingPriceCardAirlineDto,
 } from '../dto/billing-price-card-airline.dto';
+import { withBillingTransaction } from '../common/billing-transaction';
+import { pickAnnualIncrease } from '../utils/clause-annual-increase.util';
+import {
+  dayBeforeEnd,
+  planPriceCardRevision,
+  revisionInputError,
+  roundRevisedPrice,
+  stripAnnualIncreaseTag,
+  type RevisionInput,
+  type RevisionRow,
+} from '../utils/price-card-revision.util';
 import { AuditEngineService } from '../engines/audit-engine.service';
 import type { BillingActor } from './billing-customers.service';
 import { mergeHandlingTypes } from '../shared/price-card-handling';
@@ -592,6 +604,234 @@ export class BillingPriceCardAirlinesService {
     });
 
     return successResponse({ deleted: true });
+  }
+
+  // ---------------------------------------------------------------------
+  // Dated price revision
+  // ---------------------------------------------------------------------
+
+  private revisionInput(dto: RevisePriceCardsDto): RevisionInput {
+    return {
+      effectiveDate: String(dto.effectiveDate ?? '').slice(0, 10),
+      percent: dto.percent ?? 0,
+      overrides: Object.fromEntries((dto.overrides ?? []).map((row) => [row.id, Number(row.price)])),
+      excludeIds: dto.excludeIds ?? [],
+    };
+  }
+
+  /** Active BHS price cards of one airline at this station, with the planned change for each. */
+  private async planRevision(
+    ctx: StationScopeContext,
+    dto: RevisePriceCardsDto,
+    opts: { requireChange: boolean },
+  ) {
+    const stationCode = StationScope.require(ctx);
+    const customerCode = String(dto.customerCode ?? '').trim().toUpperCase();
+    if (!customerCode) throw new BadRequestException('Choose an airline.');
+    const input = this.revisionInput(dto);
+    const problem = revisionInputError(input, opts);
+    if (problem) throw new BadRequestException(problem);
+
+    const cards = await this.entryModel
+      .find(StationScope.filter({ handlingType: 'BHS', customerCode, active: true }, ctx))
+      .sort({ aircraftType: 1, validFrom: 1 });
+    const rows = planPriceCardRevision(
+      cards.map((card) => ({
+        id: String(card._id),
+        aircraftType: card.aircraftType,
+        category: String(card.category ?? ''),
+        flightOperation: card.flightOperation,
+        currencyCode: card.currencyCode,
+        price: card.price,
+        validFrom: card.validFrom,
+        validTo: card.validTo,
+      })),
+      input,
+    );
+    return { stationCode, customerCode, input, cards, rows };
+  }
+
+  /** A yearly-increase clause on the airline's contract keeps running after a manual revision. */
+  private async annualClauseNote(ctx: StationScopeContext, customerCode: string, effectiveDate: string) {
+    const day = new Date(`${effectiveDate}T00:00:00.000Z`);
+    const contracts = await this.contractModel
+      .find(
+        StationScope.filter(
+          { customerCode, priceValidFrom: { $lte: day }, priceValidTo: { $gte: day } },
+          ctx,
+        ),
+      )
+      .select('contractNumber clauses')
+      .lean();
+    for (const contract of contracts) {
+      const metric = pickAnnualIncrease(
+        (contract as { clauses?: Parameters<typeof pickAnnualIncrease>[0] }).clauses,
+        'BHS',
+      );
+      if (metric) {
+        return {
+          contractNumber: String(contract.contractNumber ?? ''),
+          percent: metric.percent,
+          validFrom: metric.validFrom,
+        };
+      }
+    }
+    return null;
+  }
+
+  private revisionSummary(rows: RevisionRow[]) {
+    return {
+      total: rows.length,
+      split: rows.filter((row) => row.action === 'split').length,
+      repriced: rows.filter((row) => row.action === 'reprice').length,
+      skipped: rows.filter((row) => row.action === 'skip').length,
+    };
+  }
+
+  /** Shows what a revision would change. Writes nothing. */
+  async previewRevision(ctx: StationScopeContext, dto: RevisePriceCardsDto) {
+    const plan = await this.planRevision(ctx, dto, { requireChange: false });
+    return successResponse({
+      customerCode: plan.customerCode,
+      effectiveDate: plan.input.effectiveDate,
+      rows: plan.rows,
+      summary: this.revisionSummary(plan.rows),
+      annualClause: await this.annualClauseNote(ctx, plan.customerCode, plan.input.effectiveDate),
+    });
+  }
+
+  /**
+   * Applies a revision. The plan is rebuilt here from the saved cards, so a
+   * stale preview cannot write a wrong price. All rows change together or not at all.
+   */
+  async applyRevision(ctx: StationScopeContext, dto: RevisePriceCardsDto, actor: BillingActor) {
+    const plan = await this.planRevision(ctx, dto, { requireChange: true });
+    const changes = plan.rows.filter((row) => row.action !== 'skip');
+    if (changes.length === 0) {
+      throw new BadRequestException('No price row changes on this date. Check the date and the rows.');
+    }
+    const cardById = new Map(plan.cards.map((card) => [String(card._id), card]));
+    const effective = new Date(`${plan.input.effectiveDate}T00:00:00.000Z`);
+    const oldPriceEnds = dayBeforeEnd(plan.input.effectiveDate);
+
+    await withBillingTransaction(this.entryModel.db, async (session) => {
+      for (const row of changes) {
+        const card = cardById.get(row.id);
+        if (!card || row.newPrice == null) continue;
+        const oldPrice = Number(card.price);
+        const ratio = oldPrice > 0 ? row.newPrice / oldPrice : 1;
+        const incremental =
+          Number(card.incrementalPrice) > 0
+            ? roundRevisedPrice(Number(card.incrementalPrice) * ratio, card.currencyCode)
+            : undefined;
+
+        if (row.action === 'reprice') {
+          card.price = row.newPrice;
+          if (incremental != null) card.incrementalPrice = incremental;
+          await card.save({ session });
+          continue;
+        }
+
+        // Split: the old price ends the day before. A copy starts on the effective date.
+        const originalFrom = card.validFrom;
+        const originalTo = card.validTo;
+        const { _id, __v, createdAt, updatedAt, annualIncreaseApplied, ...copy } =
+          card.toObject() as unknown as Record<string, unknown>;
+        void _id;
+        void __v;
+        void createdAt;
+        void updatedAt;
+        void annualIncreaseApplied;
+
+        card.validTo = oldPriceEnds;
+        await card.save({ session });
+        await this.entryModel.create(
+          [
+            {
+              ...copy,
+              validFrom: effective,
+              validTo: originalTo,
+              price: row.newPrice,
+              ...(incremental != null ? { incrementalPrice: incremental } : {}),
+              remarks: stripAnnualIncreaseTag(card.remarks),
+              active: true,
+            },
+          ],
+          { session },
+        );
+
+        // The ADS twin follows the same two periods.
+        const twinKey = {
+          stationCode: plan.stationCode,
+          handlingType: 'ADS',
+          customerCode: plan.customerCode,
+          aircraftType: String(card.aircraftType ?? '').trim().toUpperCase(),
+          category: card.category,
+        };
+        const twin = await this.entryModel
+          .findOne({ ...twinKey, validFrom: originalFrom, validTo: originalTo })
+          .session(session);
+        if (twin) {
+          twin.validTo = oldPriceEnds;
+          await twin.save({ session });
+        }
+        const laterTwin = await this.entryModel
+          .findOne({ ...twinKey, validFrom: effective, validTo: originalTo })
+          .session(session);
+        if (laterTwin) {
+          if (!laterTwin.active) {
+            laterTwin.active = true;
+            await laterTwin.save({ session });
+          }
+        } else {
+          await this.entryModel.create(
+            [
+              {
+                ...twinKey,
+                airlineName: card.airlineName,
+                validFrom: effective,
+                validTo: originalTo,
+                remarks: stripAnnualIncreaseTag(card.remarks),
+                ...(card.currencyCode ? { currencyCode: card.currencyCode } : {}),
+                openEnded: (card as { openEnded?: boolean }).openEnded === true,
+                active: true,
+              },
+            ],
+            { session },
+          );
+        }
+      }
+    });
+
+    await this.auditEngine.log({
+      entityType: 'price_card_airline',
+      entityId: plan.cards[0]?._id ?? new Types.ObjectId(),
+      action: 'updated',
+      userId: actor.userId,
+      userName: actor.userName,
+      actor,
+      stationCode: plan.stationCode,
+      changes: {
+        action: 'price_revision',
+        customerCode: plan.customerCode,
+        effectiveDate: plan.input.effectiveDate,
+        percent: plan.input.percent,
+        rows: changes.map((row) => ({
+          aircraftType: row.aircraftType,
+          category: row.category,
+          action: row.action,
+          from: row.currentPrice,
+          to: row.newPrice,
+        })),
+      },
+    });
+
+    return successResponse({
+      customerCode: plan.customerCode,
+      effectiveDate: plan.input.effectiveDate,
+      rows: plan.rows,
+      summary: this.revisionSummary(plan.rows),
+    });
   }
 
   private async ensureAdsTwin(

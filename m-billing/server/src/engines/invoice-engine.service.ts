@@ -30,6 +30,7 @@ import {
   type ContractConditionalChargesShape,
 } from '../utils/invoice-concession.util';
 import type { FlightScenario } from '../utils/flight-scenario.util';
+import type { ContractChargeTiers } from '../utils/charge-tiers.util';
 import {
   aeraCeilingCheck,
   aeraFlightClassFor,
@@ -56,7 +57,6 @@ import {
   contractBillsBmeEquipment,
   cumulativeMonthlyFreeUnits,
   isBmeAdsEquipmentLabel,
-  isGpuAdsEquipmentLabel,
   isWchrSCombinedAdsService,
   isWheelchairAdsServiceCode,
   resolveAdsPricingFromContractRule,
@@ -188,6 +188,8 @@ export type InvoiceChargeContractLike = {
   /** Airline's own concessionRates win over the station Royalty Master. */
   concessionRatesOverrideStation?: boolean | null;
   conditionalCharges?: ContractConditionalChargesShape | null;
+  /** Stepped delay, cancellation windows and change-of-load percents. */
+  chargeTiers?: ContractChargeTiers | null;
   cancellationWithinHours?: number | null;
   /** Agreement ROE used instead of the billing-month rate for the named services. */
   conditionalExchangeRates?: Array<{
@@ -198,6 +200,8 @@ export type InvoiceChargeContractLike = {
   adsBillingEnabled?: boolean;
   /** Off unless the contract clauses toggle is on. BME equipment is then omitted. */
   billBmeEquipment?: boolean;
+  /** Equipment not named in the ADS rules is charged at the station adhoc tariff. */
+  chargeUnlistedAdsAtTariff?: boolean;
   stationFlightConcession?: {
     dom?: number;
     int?: number;
@@ -988,14 +992,6 @@ export class InvoiceEngineService {
       dateKey: string;
     };
     const pending: PendingAdsUse[] = [];
-    const flightsWithNamedGpu = new Set<string>();
-    for (const rec of records) {
-      const snap = (rec.operationalSnapshot ?? {}) as Record<string, unknown>;
-      const label = String(snap.equipment_name ?? snap.equipment ?? snap.particular ?? '');
-      if (isGpuAdsEquipmentLabel(label) && !isBmeAdsEquipmentLabel(label)) {
-        flightsWithNamedGpu.add(adsInvoiceFlightKey(rec, snap));
-      }
-    }
     // Same flight, same equipment, same clock times and remarks: one use.
     // A second preparation row with those fields copied is not a second engagement.
     const seenEngagements = new Set<string>();
@@ -1052,14 +1048,11 @@ export class InvoiceEngineService {
           snap.abbr ??
           '',
       );
-      const soleGpuBme =
-        isGpuAdsEquipmentLabel(equipmentName, particular, snap.equipment) &&
-        isBmeAdsEquipmentLabel(equipmentName, particular, snap.equipment) &&
-        !flightsWithNamedGpu.has(adsInvoiceFlightKey(rec, snap));
+      // BME equipment is billed only when the contract ADS clause is ticked.
+      // A flight whose only GPU is "Ground Power Unit (BME)" is still BME.
       if (
         !contractBillsBmeEquipment(contract) &&
-        isBmeAdsEquipmentLabel(particular, equipmentName, rateMatch.serviceCode, snap.equipment) &&
-        !soleGpuBme
+        isBmeAdsEquipmentLabel(particular, equipmentName, rateMatch.serviceCode, snap.equipment)
       ) {
         continue;
       }
@@ -1114,7 +1107,16 @@ export class InvoiceEngineService {
             : String(liveAds.serviceCode ?? particular).trim().toLowerCase();
       // A rule with no price still uses up the monthly free pool.
       let poolOnly = false;
-      if (contractDrivesAds) {
+      // Not on the contract, but the contract charges unlisted equipment at the
+      // station tariff and preparation found a rate with exactly this name.
+      const tariffPriced =
+        !liveAds.matched &&
+        contract?.chargeUnlistedAdsAtTariff === true &&
+        pricingBasis === 'adhoc' &&
+        unitPrice > 0;
+      if (contractDrivesAds && tariffPriced) {
+        // Billed below at the tariff price carried on the preparation row.
+      } else if (contractDrivesAds) {
         if (!liveAds.matched || liveAds.excluded) continue;
         if (!(liveAds.unitPrice != null && liveAds.unitPrice > 0)) {
           if (!poolKey) continue;
@@ -2682,6 +2684,7 @@ function contractFromPreparationRecord(
       ...(hasConditional ? conditionalCharges : {}),
       ...(liveConditional ? fallback?.conditionalCharges ?? {} : {}),
     },
+    chargeTiers: fallback?.chargeTiers ?? null,
     adsBillingEnabled: fallback?.adsBillingEnabled,
     billBmeEquipment: fallback?.billBmeEquipment === true,
     stationFlightConcession: fallback?.stationFlightConcession ?? null,

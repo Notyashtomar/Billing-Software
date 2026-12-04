@@ -9,6 +9,15 @@ import {
   readStoredFlightScenario,
   type FlightScenario,
 } from './flight-scenario.util';
+import {
+  cancellationWindowPercent,
+  changeOfLoadPercent,
+  delayStepPercent,
+  handlingSaysChangeOfLoad,
+  normalizeCancellationWindows,
+  normalizeDelaySteps,
+  type ContractChargeTiers,
+} from './charge-tiers.util';
 import { isInternationalOnlyAirline } from './invoice-flight-category.util';
 import {
   actualGroundMinutes,
@@ -141,6 +150,8 @@ export type InvoiceChargeContractShape = {
   concessionRatesOverrideStation?: boolean | null;
   /** Contracts-page conditional charges (BHS Charged / Amount). */
   conditionalCharges?: ContractConditionalChargesShape | null;
+  /** Stepped delay, cancellation windows and change-of-load percents. Empty on most contracts. */
+  chargeTiers?: ContractChargeTiers | null;
   bhsConcessionCoverage?: 'comprehensive' | 'non_comprehensive' | 'mixed' | null;
   /** When set, ADS invoices use this instead of bhsConcessionCoverage. */
   adsConcessionCoverage?: 'comprehensive' | 'non_comprehensive' | null;
@@ -480,10 +491,21 @@ function groundMinutesOf(line: InvoiceLineConcessionInput): number | null {
  * A few minutes of delay does not qualify.
  */
 function scheduleExceedsBySixHours(line: InvoiceLineConcessionInput): boolean {
+  return longestDelayMinutes(line) > 6 * 60;
+}
+
+/** The longer of the arrival delay and the departure delay, in minutes. */
+function longestDelayMinutes(line: InvoiceLineConcessionInput): number {
   const arrival = lateArrivalMinutes(line);
   const departure = lateDepartureMinutes(line);
-  const longest = Math.max(arrival ?? 0, departure ?? 0);
-  return longest > 6 * 60;
+  return Math.max(arrival ?? 0, departure ?? 0);
+}
+
+/** Type of handling on the flight report says the load changed. Remarks are not read. */
+function flightHadChangeOfLoad(line: InvoiceLineConcessionInput): boolean {
+  const { snap, ref, handlingCorpus } = flightSnapshotBlob(line);
+  if (snap.changeOfLoad === true || ref.changeOfLoad === true) return true;
+  return handlingSaysChangeOfLoad(handlingCorpus);
 }
 
 function isSplitSectorFlight(line: InvoiceLineConcessionInput): boolean {
@@ -569,7 +591,16 @@ export function matchesCancellationWithinHoursWindow(
 ): boolean {
   const threshold = Number(contract?.cancellationWithinHours ?? 0);
   if (!Number.isFinite(threshold) || threshold <= 0) return false;
-  if (!isCancelledFlightSnapshot(line)) return false;
+  const diffHours = cancellationNoticeHours(line);
+  return diffHours != null && diffHours <= threshold;
+}
+
+/**
+ * Hours between the cancellation notice and the scheduled time.
+ * Null when the flight is not cancelled, a time is missing, or the notice came after schedule.
+ */
+export function cancellationNoticeHours(line: InvoiceLineConcessionInput): number | null {
+  if (!isCancelledFlightSnapshot(line)) return null;
 
   const ref = line.sourceRef ?? {};
   const snap = (ref.operationalSnapshot as Record<string, unknown> | undefined) ?? ref;
@@ -585,16 +616,41 @@ export function matchesCancellationWithinHoursWindow(
       ref.cancellationIntimationTime ??
       '',
   ).trim();
-  if (!staDate || !intimationTime) return false;
+  if (!staDate || !intimationTime) return null;
 
   const cancelledAt = new Date(intimationTime);
   const scheduledAt =
     parseLocalDateTime(staDate, staTime) ??
     (staDate ? new Date(`${staDate}T00:00:00`) : null);
-  if (!scheduledAt || Number.isNaN(cancelledAt.getTime())) return false;
+  if (!scheduledAt || Number.isNaN(cancelledAt.getTime())) return null;
 
   const diffHours = (scheduledAt.getTime() - cancelledAt.getTime()) / 36e5;
-  return Number.isFinite(diffHours) && diffHours >= 0 && diffHours <= threshold;
+  return Number.isFinite(diffHours) && diffHours >= 0 ? diffHours : null;
+}
+
+/**
+ * Whether the contract charges this cancelled flight, and at what percent.
+ * Cancellation windows, when the contract has them, replace the single window.
+ * `percent` is null when the flight is charged but the contract saves no percent.
+ */
+export function cancellationChargeForLine(
+  line: InvoiceLineConcessionInput,
+  contract?: InvoiceChargeContractShape | null,
+): { charged: boolean; percent: number | null; stepped: boolean } {
+  const windows = normalizeCancellationWindows(contract?.chargeTiers?.cancellationWindows);
+  if (windows.length > 0) {
+    const percent = cancellationWindowPercent(windows, cancellationNoticeHours(line));
+    return { charged: percent != null, percent, stepped: true };
+  }
+  if (!matchesCancellationWithinHoursWindow(line, contract)) {
+    return { charged: false, percent: null, stepped: false };
+  }
+  const single = resolveConditionalCharges(contract).cancellationWithinHoursPercent;
+  return {
+    charged: true,
+    percent: hasExplicitConcessionRate(single) ? positiveRate(single) : null,
+    stepped: false,
+  };
 }
 
 /**
@@ -648,7 +704,10 @@ export function shouldApplyConcessionToBhsUnitPrice(
     case 'OriginateTerminatePercent':
       return hasExplicitConcessionRate(charges.originateTerminatePercent);
     case 'CancellationWithinHoursPercent':
-      return hasExplicitConcessionRate(charges.cancellationWithinHoursPercent);
+      return (
+        hasExplicitConcessionRate(charges.cancellationWithinHoursPercent) ||
+        normalizeCancellationWindows(contract?.chargeTiers?.cancellationWindows).length > 0
+      );
     case 'TechnicalHandlingChargesPercent':
       return hasExplicitConcessionRate(charges.technicalHandlingChargesPercent);
     case 'StandbyChargesPercent':
@@ -727,10 +786,14 @@ export function resolveLineAdditionalChargePercent(
   const ron = positiveRate(charges.ronAdditionalPercent);
   const late = positiveRate(charges.lateArrivalAdditionalPercent);
   const ground = positiveRate(charges.extraGroundTimeAdditionalPercent);
+  // Delay steps, when the contract has them, replace the single six-hour percent.
+  const delaySteps = normalizeDelaySteps(contract?.chargeTiers?.delaySteps);
   const delayAdditional =
-    positiveRate(charges.delayChargesPercent) > 0 && scheduleExceedsBySixHours(line)
-      ? positiveRate(charges.delayChargesPercent)
-      : 0;
+    delaySteps.length > 0
+      ? delayStepPercent(delaySteps, longestDelayMinutes(line))
+      : positiveRate(charges.delayChargesPercent) > 0 && scheduleExceedsBySixHours(line)
+        ? positiveRate(charges.delayChargesPercent)
+        : 0;
   if (ron <= 0 && late <= 0 && ground <= 0 && delayAdditional <= 0) return 0;
 
   const split = isSplitSectorFlight(line);
@@ -758,12 +821,8 @@ export function resolveLineConcessionPercent(
   contract?: InvoiceChargeContractShape | null,
 ): number {
   const rates = resolveConditionalRatesByScenario(contract);
-  const cancellationConfigured = hasExplicitConcessionRate(
-    resolveConditionalCharges(contract).cancellationWithinHoursPercent,
-  );
-  if (cancellationConfigured && matchesCancellationWithinHoursWindow(line, contract)) {
-    return rates.CancellationWithinHoursPercent;
-  }
+  const cancellation = cancellationChargeForLine(line, contract);
+  if (cancellation.charged && cancellation.percent != null) return cancellation.percent;
 
   const ferryPercent = ferryReplacementPercent(line, contract);
   if (ferryPercent != null) return ferryPercent;
@@ -774,8 +833,23 @@ export function resolveLineConcessionPercent(
   const isStandby = isStandbyFlightSnapshot(line);
 
   if (divertedUnit.diverted) return divertedUnit.percent ?? 0;
-  if (returnToRamp > 0 && isReturnToRampFlightSnapshot(line)) return returnToRamp;
-  if (isTechnicalHandling) return rates.TechnicalHandlingChargesPercent;
+  // A second percent applies when the flight report says the load changed.
+  const tiers = contract?.chargeTiers;
+  if (returnToRamp > 0 && isReturnToRampFlightSnapshot(line)) {
+    const withLoad = changeOfLoadPercent(tiers?.returnToRampChangeOfLoadPercent);
+    return withLoad != null && flightHadChangeOfLoad(line) ? withLoad : returnToRamp;
+  }
+  if (isTechnicalHandling) {
+    const withLoad = changeOfLoadPercent(tiers?.technicalChangeOfLoadPercent);
+    if (
+      withLoad != null &&
+      rates.TechnicalHandlingChargesPercent > 0 &&
+      flightHadChangeOfLoad(line)
+    ) {
+      return withLoad;
+    }
+    return rates.TechnicalHandlingChargesPercent;
+  }
   if (isStandby) return rates.StandbyChargesPercent;
   if (isOriginateOrTerminateFlight(line) && rates.OriginateTerminatePercent > 0) {
     return rates.OriginateTerminatePercent;
@@ -861,13 +935,9 @@ export function resolveConcessionRatesByScenario(
 
 export function inferConcessionScenarioFromLine(
   line: InvoiceLineConcessionInput,
-  contract?: {
-    royaltyAtGross?: number | null;
-    cancellationWithinHours?: number | null;
-    concessionRates?: ContractConcessionRatesShape | null;
-  } | null,
+  contract?: InvoiceChargeContractShape | null,
 ): ContractConcessionScenarioKey {
-  if (matchesCancellationWithinHoursWindow(line, contract)) {
+  if (cancellationChargeForLine(line, contract).charged) {
     return 'CancellationWithinHoursPercent';
   }
 

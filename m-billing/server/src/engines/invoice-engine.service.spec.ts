@@ -896,6 +896,16 @@ describe('InvoiceEngineService', () => {
     expect(excluded.lines[0].description).toBe('GPU-NB');
     expect(excluded.lines[0].quantity).toBe(2);
 
+    await expect(
+      service.composeFromPreparation(
+        {} as never,
+        [records[0]],
+        new Date('2026-09-01'),
+        'INR',
+        contract,
+      ),
+    ).rejects.toThrow(/No billable invoice lines/);
+
     const included = await service.composeFromPreparation(
       {} as never,
       records,

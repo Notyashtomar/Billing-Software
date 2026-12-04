@@ -58,6 +58,42 @@ export class BulkCreateBillingPriceCardAirlinesDto {
   rows: CreateBillingPriceCardAirlineRowDto[];
 }
 
+export class PriceCardRevisionOverrideDto {
+  @IsString()
+  id: string;
+
+  @IsNumber()
+  price: number;
+}
+
+/** Dated price revision for one airline's BHS price cards. */
+export class RevisePriceCardsDto {
+  @IsString()
+  customerCode: string;
+
+  /** YYYY-MM-DD. First day the new prices apply. */
+  @IsDateString()
+  effectiveDate: string;
+
+  /** Percent change for every included row. Negative lowers the price. */
+  @IsOptional()
+  @IsNumber()
+  percent?: number;
+
+  /** New price typed for single rows. Wins over the percent. */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PriceCardRevisionOverrideDto)
+  overrides?: PriceCardRevisionOverrideDto[];
+
+  /** Rows left out of the revision. */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  excludeIds?: string[];
+}
+
 export class ListBillingPriceCardAirlinesQueryDto {
   @IsOptional()
   @IsEnum(PRICE_CARD_HANDLING_TYPES)

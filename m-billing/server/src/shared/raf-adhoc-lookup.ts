@@ -56,6 +56,45 @@ function expandLookupKeys(particular: string): string[] {
   return [...keys].filter(Boolean);
 }
 
+/**
+ * Station adhoc rate whose name is exactly one of the given names (after
+ * lower-casing and dropping punctuation). No partial or word match: this is
+ * used to charge airline equipment, so a near name must not pick a price.
+ * A station's own rate wins over a shared one.
+ */
+export function lookupExactAdhocRate(
+  names: Array<string | null | undefined>,
+  entries: RafAdhocLookupEntry[],
+  opts: { stationCode?: string; billingDate: Date; domestic?: boolean },
+): { unitPrice: number; uom: string; label: string; pricingBasis: 'adhoc' } | null {
+  const keys = new Set(
+    names.map((name) => normalizeAdhocKey(String(name ?? ''))).filter(Boolean),
+  );
+  if (keys.size === 0) return null;
+  const station = String(opts.stationCode ?? '').trim().toUpperCase();
+  const t = opts.billingDate.getTime();
+  const domestic = opts.domestic !== false;
+  const priceOf = (entry: RafAdhocLookupEntry) =>
+    Number(domestic ? entry.unitPriceINR : entry.unitPriceUSD);
+
+  const candidates = entries.filter((entry) => {
+    const from = entry.validFrom.getTime();
+    const to = entry.validTo.getTime();
+    if (Number.isFinite(from) && t < from) return false;
+    if (Number.isFinite(to) && t > to) return false;
+    if (!keys.has(normalizeAdhocKey(entry.label))) return false;
+    const price = priceOf(entry);
+    return Number.isFinite(price) && price > 0;
+  });
+  const own = station ? candidates.filter((entry) => entry.stationCode === station) : [];
+  const shared = candidates.filter(
+    (entry) => entry.stationCode === '*' || entry.stationCode === 'ALL',
+  );
+  const hit = own[0] ?? shared[0];
+  if (!hit) return null;
+  return { unitPrice: priceOf(hit), uom: hit.uom, label: hit.label, pricingBasis: 'adhoc' };
+}
+
 export function lookupRafAdhocRate(
   particular: string,
   entries: RafAdhocLookupEntry[],

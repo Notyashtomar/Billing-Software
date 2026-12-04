@@ -28,6 +28,11 @@ import {
 import { normalizePriceCardReference } from '../shared/price-card-references';
 import { sanitizeBhsVolumeSchedules } from '../utils/bhs-volume-schedule.util';
 import { normalizeContractFortnightBillingConfig } from '../utils/contract-fortnight-billing.util';
+import {
+  chargeTiersError,
+  cleanChargeTiers,
+  type ContractChargeTiers,
+} from '../utils/charge-tiers.util';
 import { invalidateInvoiceContractCache } from '../utils/invoice-concession.util';
 import {
   describeContractOverlap,
@@ -241,6 +246,8 @@ export class BillingContractsService {
             Boolean(dto.adsBillingEnabled) ||
             (dto.adsEquipmentRules?.length ?? 0) > 0,
           billBmeEquipment: dto.billBmeEquipment === true,
+          chargeTiers: this.cleanChargeTiersOrThrow(dto.chargeTiers),
+          chargeUnlistedAdsAtTariff: dto.chargeUnlistedAdsAtTariff === true,
           inrUsdInvoiceEnabled: dto.inrUsdInvoiceEnabled === true,
           inrUsdInvoiceCategories: dto.inrUsdInvoiceEnabled
             ? (dto.inrUsdInvoiceCategories ?? [])
@@ -379,6 +386,14 @@ export class BillingContractsService {
     if (dto.conditionalCharges !== undefined) {
       doc.conditionalCharges = dto.conditionalCharges;
       doc.markModified('conditionalCharges');
+    }
+    if (dto.chargeTiers !== undefined) {
+      const tiers = this.cleanChargeTiersOrThrow(dto.chargeTiers);
+      doc.set('chargeTiers', tiers);
+      doc.markModified('chargeTiers');
+    }
+    if (dto.chargeUnlistedAdsAtTariff !== undefined) {
+      doc.chargeUnlistedAdsAtTariff = dto.chargeUnlistedAdsAtTariff === true;
     }
     if (
       dto.fortnightBillingEnabled !== undefined ||
@@ -745,6 +760,13 @@ export class BillingContractsService {
     }
   }
 
+  /** Stepped terms as stored. A row the user typed wrongly is refused, not dropped. */
+  private cleanChargeTiersOrThrow(tiers: ContractChargeTiers | null | undefined) {
+    const problem = chargeTiersError(tiers);
+    if (problem) throw new BadRequestException(problem);
+    return cleanChargeTiers(tiers);
+  }
+
   /**
    * Fields that affect ADS pricing / prep / drafts. Pure status edits skip sync.
    */
@@ -757,7 +779,8 @@ export class BillingContractsService {
       dto.priceValidTo !== undefined ||
       dto.aircraftTypes !== undefined ||
       dto.conditionalCharges !== undefined ||
-      dto.concessionRates !== undefined
+      dto.concessionRates !== undefined ||
+      dto.chargeUnlistedAdsAtTariff !== undefined
     );
   }
 

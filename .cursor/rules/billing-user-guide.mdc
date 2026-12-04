@@ -1,0 +1,20 @@
+---
+description: Keep the billing user guide current whenever a billing screen changes
+globs: m-billing/client/**, m-platform/client/lib/billing-shared/**
+alwaysApply: false
+---
+
+# Billing user guide
+
+`m-billing/docs/USER_GUIDE.md` is the tutorial the billing team reads. It must match the screens.
+
+When you add or change a billing page in a way a user would notice:
+
+1. Update the section for that page in `m-billing/docs/USER_GUIDE.md`. Add a section for a new page and link it from Contents.
+2. Add one line to the top of the change log table: date, page, change.
+3. Move a term out of "What the system cannot do yet" once it is built.
+4. Update the "Last updated" date.
+
+The illustrated PDF version lives in `m-billing/docs/user-guide-pdf/`: `guide.html` is the text, `screens/` holds the pictures, and `node build-pdf.cjs` writes `Billing-User-Guide.pdf` to the Downloads folder. When a page changes, update its section in `guide.html`, replace its picture, and rebuild.
+
+Write for the billing team: simple words, the exact labels shown on screen, steps as numbered lists. No file names, function names, or other developer terms.

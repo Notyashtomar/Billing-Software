@@ -11,6 +11,27 @@ export const CONTRACT_CLAUSE_TYPE_OPTIONS = [
   { value: 'custom', label: 'Other / custom' },
 ] as const;
 
+/**
+ * Terms whose percentages are entered on the contract's SGHA tab
+ * (ferry, technical handling, return to ramp, standby).
+ * The clause editor leaves them out so the same term is not kept in two places.
+ */
+const SGHA_TAB_CLAUSE_TYPES = new Set<string>([
+  'ferry',
+  'technical_landing',
+  'return_to_ramp',
+  'equipment_standby',
+]);
+
+export function isSghaTabClauseType(clauseType: string | undefined | null): boolean {
+  return SGHA_TAB_CLAUSE_TYPES.has(String(clauseType ?? '').trim());
+}
+
+/** Clause types offered when adding or editing a clause. */
+export const CONTRACT_CLAUSE_EDITOR_TYPE_OPTIONS = CONTRACT_CLAUSE_TYPE_OPTIONS.filter(
+  (option) => !SGHA_TAB_CLAUSE_TYPES.has(option.value),
+);
+
 export const CONTRACT_CLAUSE_APPLIES_TO_OPTIONS = [
   { value: 'all', label: 'All services' },
   { value: 'scheduled', label: 'Scheduled flights' },

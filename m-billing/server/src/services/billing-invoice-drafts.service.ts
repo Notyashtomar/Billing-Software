@@ -69,6 +69,7 @@ import {
   isCeilingParticularLine,
   resolveActiveContractForInvoice,
 } from '../utils/invoice-concession.util';
+import { shouldFollowReplacementCustomer } from '../utils/invoice-contract-lookup.util';
 import { BILLING_INVOICE_IGNORED_MASTERS } from '../shared/ignored-billing-masters';
 import {
   inheritForCustomer,
@@ -3501,22 +3502,49 @@ export class BillingInvoiceDraftsService {
     invalidateInvoiceContractCache();
 
     // Flights can move to another customer code when an airline's code is
-    // replaced (Delhi CIF → CI). The draft follows them so the contract, name,
-    // and address come from the customer that now bills these flights.
+    // replaced (Delhi CIF → CI). Follow that code only when its contract can
+    // still price this invoice. CI lists China Airlines ADS equipment with no
+    // price, so an ADS draft must stay on the priced CIF contract.
     const recordCodes = new Set(
       records
         .map((row) => String(row.customerCode ?? '').trim().toUpperCase())
         .filter(Boolean),
     );
     const headerCode = String(header.customerCode ?? '').trim().toUpperCase();
+    const stationCode = StationScope.require(ctx);
     if (recordCodes.size === 1 && !recordCodes.has(headerCode)) {
       const [movedTo] = [...recordCodes];
-      auditMeta = { ...auditMeta, customerCodeMovedFrom: headerCode, customerCodeMovedTo: movedTo };
-      header.customerCode = movedTo;
-      header.contractId = undefined;
+      const lookupStation = header.stationCode ?? stationCode;
+      const [currentContract, replacementContract] = await Promise.all([
+        resolveActiveContractForInvoice(this.contractModel, ctx, {
+          contractId: header.contractId,
+          customerCode: headerCode,
+          documentDate,
+          stationCode: lookupStation,
+        }),
+        resolveActiveContractForInvoice(this.contractModel, ctx, {
+          customerCode: movedTo,
+          documentDate,
+          stationCode: lookupStation,
+        }),
+      ]);
+      if (
+        shouldFollowReplacementCustomer({
+          invoiceCategory: header.invoiceCategory,
+          currentContract,
+          replacementContract,
+        })
+      ) {
+        auditMeta = {
+          ...auditMeta,
+          customerCodeMovedFrom: headerCode,
+          customerCodeMovedTo: movedTo,
+        };
+        header.customerCode = movedTo;
+        header.contractId = undefined;
+      }
     }
 
-    const stationCode = StationScope.require(ctx);
     const linkedContract = await resolveActiveContractForInvoice(this.contractModel, ctx, {
       contractId: header.contractId,
       customerCode: header.customerCode,

@@ -8,6 +8,7 @@ import {
   Eye,
   FileText,
   FileSpreadsheet,
+  MoreHorizontal,
   Pencil,
   Plus,
   Trash2,
@@ -219,39 +220,50 @@ function contractNatureLabels(
   return ['Domestic', 'International'].filter((label) => found.has(label));
 }
 
+/** The contract number, set apart from the airline name so it can be picked out in a list. */
+function ContractNumberChip({ contractNumber }: { contractNumber: string }) {
+  return (
+    <span className="mt-1 inline-flex max-w-full items-center truncate rounded-md bg-[#1C0770] px-2 py-0.5 font-mono text-xs font-bold tracking-wide text-white">
+      {contractNumber}
+    </span>
+  );
+}
+
 function ContractCategoryCell({
   category,
   categories,
   aircraftTypes,
   forceFreighter = false,
-  airlineName,
   customerNatures,
+  trailing,
 }: {
   category: BillingContract['category'] | string;
   categories?: BillingContract['categories'];
   aircraftTypes?: string[];
   forceFreighter?: boolean;
-  airlineName?: string;
   customerNatures?: string[];
+  /** Extra badge shown in the same row as the sector pills. */
+  trailing?: ReactNode;
 }) {
   const paxFreight = forceFreighter ? 'Freighter' : resolveContractPaxFreight(aircraftTypes);
   const natures = contractNatureLabels({ category, categories }, customerNatures);
   return (
     <div className={contractUi.categoryCell}>
-      {airlineName ? (
-        <p className="mb-1 text-sm font-bold leading-tight text-slate-900">{airlineName}</p>
-      ) : null}
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         {natures.map((label) => (
           <span key={label} className={contractUi.pill}>
             {label}
           </span>
         ))}
         {paxFreight ? <span className={contractUi.pillMuted}>{paxFreight}</span> : null}
+        {trailing}
       </div>
     </div>
   );
 }
+
+/** Types shown on a collapsed row before the rest are counted as "+N". */
+const COLLAPSED_AIRCRAFT_CHIPS = 3;
 
 function ContractAircraftTypeCell({
   aircraftTypes,
@@ -265,10 +277,19 @@ function ContractAircraftTypeCell({
     return <span className="text-sm text-slate-400">—</span>;
   }
   if (!expanded) {
+    const shown = list.slice(0, COLLAPSED_AIRCRAFT_CHIPS);
+    const rest = list.length - shown.length;
     return (
-      <span className="text-sm text-slate-700" title={list.join(', ')}>
-        {list.length} aircraft
-      </span>
+      <div className="flex flex-wrap items-center gap-1" title={list.join(', ')}>
+        {shown.map((ac) => (
+          <span key={ac} className={contractUi.aircraftChip}>
+            {ac}
+          </span>
+        ))}
+        {rest > 0 ? (
+          <span className="text-xs font-bold tabular-nums text-slate-500">+{rest}</span>
+        ) : null}
+      </div>
     );
   }
   return (
@@ -287,9 +308,12 @@ function ContractAircraftTypeCell({
 function ContractValidityCell({
   priceValidFrom,
   priceValidTo,
+  trailing,
 }: {
   priceValidFrom: string;
   priceValidTo: string;
+  /** Shown beside the days-left line, e.g. the status badge. */
+  trailing?: ReactNode;
 }) {
   const from = formatBillingDate(priceValidFrom);
   const info = getContractEndingInfo(priceValidTo);
@@ -311,7 +335,10 @@ function ContractValidityCell({
         </span>
         <span>{info.endStamp}</span>
       </p>
-      <p className={cn(contractUi.validityCountdown, toneClass)}>{info.daysLabel}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className={cn(contractUi.validityCountdown, toneClass)}>{info.daysLabel}</p>
+        {trailing}
+      </div>
     </div>
   );
 }
@@ -336,6 +363,7 @@ const SGHA_TABLE_LABELS: Record<(typeof CONTRACT_CONDITIONAL_CHARGE_SCENARIOS)[n
   ronAdditionalPercent: 'RON +',
   lateArrivalAdditionalPercent: 'Late arrival +',
   extraGroundTimeAdditionalPercent: 'Ground time +',
+  delayChargesPercent: 'Delay +',
   splitIntArrivalDomDeparturePercent: 'Int arr / Dom dep +',
   splitDomArrivalIntDeparturePercent: 'Dom arr / Int dep +',
 };
@@ -351,7 +379,13 @@ function coverageBadgeLabel(
   return isDelhi ? 'Exclusive' : 'Non-comprehensive';
 }
 
-function ContractCoverageBadge({ contract }: { contract: BillingContract }) {
+function ContractCoverageBadge({
+  contract,
+  className,
+}: {
+  contract: BillingContract;
+  className?: string;
+}) {
   const coverage = contract.bhsConcessionCoverage;
   if (
     coverage !== 'comprehensive' &&
@@ -375,7 +409,7 @@ function ContractCoverageBadge({ contract }: { contract: BillingContract }) {
         ? 'Charge concession separately on BHS, ADS, and RAF invoices.'
         : 'Scheduled and non-scheduled flights treat concession differently.');
   return (
-    <span className={cn(contractUi.coverageBadge, tone)} title={hint}>
+    <span className={cn(contractUi.coverageBadge, tone, className)} title={hint}>
       {label}
     </span>
   );
@@ -388,7 +422,7 @@ function ContractSghaCell({
   contract: BillingContract;
   expanded?: boolean;
 }) {
-  const rows = CONTRACT_CONDITIONAL_CHARGE_SCENARIOS.map((key) => {
+  const percentRows = CONTRACT_CONDITIONAL_CHARGE_SCENARIOS.map((key) => {
     const value = formatConditionalChargeCell(contract, key);
     if (value === '—') return null;
 
@@ -402,12 +436,52 @@ function ContractSghaCell({
     }
 
     return {
-      key,
+      key: key as string,
       shortLabel: SGHA_TABLE_LABELS[key],
       fullLabel: CONTRACT_CONCESSION_SCENARIO_LABELS[key],
       value: displayValue,
     };
   }).filter((row): row is NonNullable<typeof row> => row != null);
+
+  // Stepped terms: delay by hours of delay, cancellation by hours of notice, change of load.
+  const tiers = contract.chargeTiers;
+  const tierRows = [
+    tiers?.delaySteps?.length
+      ? {
+          key: 'delaySteps',
+          shortLabel: 'Delay steps',
+          fullLabel: 'Delay charged in steps',
+          value: tiers.delaySteps.map((step) => `${step.afterHours}h +${step.percent}%`).join(', '),
+        }
+      : null,
+    tiers?.cancellationWindows?.length
+      ? {
+          key: 'cancellationWindows',
+          shortLabel: 'Cancel windows',
+          fullLabel: 'Cancellation windows',
+          value: tiers.cancellationWindows
+            .map((window) => `${window.withinHours}h ${window.percent}%`)
+            .join(', '),
+        }
+      : null,
+    tiers?.technicalChangeOfLoadPercent
+      ? {
+          key: 'technicalChangeOfLoad',
+          shortLabel: 'Technical, load change',
+          fullLabel: 'Technical landing with change of load',
+          value: `${tiers.technicalChangeOfLoadPercent}%`,
+        }
+      : null,
+    tiers?.returnToRampChangeOfLoadPercent
+      ? {
+          key: 'returnToRampChangeOfLoad',
+          shortLabel: 'RTR, load change',
+          fullLabel: 'Return to ramp with change of load',
+          value: `${tiers.returnToRampChangeOfLoadPercent}%`,
+        }
+      : null,
+  ].filter((row): row is NonNullable<typeof row> => row != null);
+  const rows = [...percentRows, ...tierRows];
 
   // Show cancel window alone when percent missing but hours exist.
   const cancelHoursOnly =
@@ -422,13 +496,32 @@ function ContractSghaCell({
   }
 
   if (!expanded) {
-    const first = rows[0];
-    const extra = rows.length + (cancelHoursOnly ? 1 : 0) - (first ? 1 : 0);
+    const terms = [
+      ...rows.map((row) => ({ key: row.key, label: row.shortLabel, value: row.value })),
+      ...(cancelHoursOnly
+        ? [{ key: 'cancelWindow', label: 'Cancel window', value: cancelHoursOnly }]
+        : []),
+    ];
+    const shown = terms.slice(0, 2);
+    const extra = terms.length - shown.length;
     return (
-      <span className="text-sm text-slate-700">
-        {first ? `${first.shortLabel} ${first.value}` : `Cancel window ${cancelHoursOnly}`}
-        {extra > 0 ? ` · ${extra} more` : ''}
-      </span>
+      <div
+        className="flex flex-col gap-0.5"
+        title={terms.map((term) => `${term.label} ${term.value}`).join('\n')}
+      >
+        {shown.map((term) => (
+          <span
+            key={term.key}
+            className="flex items-baseline justify-between gap-3 whitespace-nowrap text-[13px] text-slate-600"
+          >
+            {term.label}
+            <span className="font-bold tabular-nums text-[#1C0770]">{term.value}</span>
+          </span>
+        ))}
+        {extra > 0 ? (
+          <span className="text-xs font-semibold text-slate-500">+{extra} more</span>
+        ) : null}
+      </div>
     );
   }
 
@@ -498,6 +591,24 @@ export function ContractsPage({ api }: Props) {
   const [customerNatureByCode, setCustomerNatureByCode] = useState<Record<string, string[]>>({});
   const [expandedContracts, setExpandedContracts] = useState<Set<string>>(new Set());
   const [missingCustomersOpen, setMissingCustomersOpen] = useState(false);
+  /** Row whose actions were opened by a click or tap. Hover opens them without this. */
+  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openActionsId) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('[data-contract-actions]')) setOpenActionsId(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenActionsId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openActionsId]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -566,7 +677,20 @@ export function ContractsPage({ api }: Props) {
     const category = categoryFilter.trim();
     const aircraft = aircraftFilter.trim().toUpperCase();
 
-    return rows.filter((row) => {
+    // Active contracts first, expired ones at the bottom. Inside each group:
+    // A to Z by the airline name shown on the row, then by contract number.
+    const sortName = (row: BillingContract) => {
+      const code = String(row.customerCode ?? '').trim().toUpperCase();
+      return (customerNameByCode[code] || code).trim().toLowerCase();
+    };
+    const byAirlineName = (a: BillingContract, b: BillingContract) =>
+      Number(isContractExpiredRow(a)) - Number(isContractExpiredRow(b)) ||
+      sortName(a).localeCompare(sortName(b)) ||
+      String(a.contractNumber ?? '').localeCompare(String(b.contractNumber ?? ''), undefined, {
+        numeric: true,
+      });
+
+    return [...rows].sort(byAirlineName).filter((row) => {
       if (!isCurrentStation(row.stationCode, activeStation)) return false;
       if (airline && String(row.customerCode ?? '').trim().toUpperCase() !== airline) {
         return false;
@@ -847,10 +971,29 @@ export function ContractsPage({ api }: Props) {
   return (
     <div className="contract-workspace w-full space-y-0">
       <ContractHero
+        compact
         title="Contracts"
         subtitle="Station handling agreements — validity, aircraft, SGHA terms, clauses."
         actions={
           <>
+            {contractsWithoutCustomer.length > 0 ? (
+              <button
+                type="button"
+                aria-expanded={missingCustomersOpen}
+                onClick={() => setMissingCustomersOpen((current) => !current)}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800"
+              >
+                <span
+                  aria-hidden
+                  className="flex h-5 w-5 items-center justify-center rounded-full border border-current font-serif text-[11px] font-bold italic leading-none"
+                >
+                  i
+                </span>
+                {contractsWithoutCustomer.length} contract
+                {contractsWithoutCustomer.length === 1 ? '' : 's'} with no customer
+                <span aria-hidden>{missingCustomersOpen ? '▴' : '▾'}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={rows.length === 0}
@@ -880,7 +1023,7 @@ export function ContractsPage({ api }: Props) {
         }
       />
 
-      <div className={cn(contractUi.toolbar, 'mb-4 shrink-0')}>
+      <div className={cn(contractUi.toolbar, 'mb-3 shrink-0 !p-3')}>
         <div className="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-end">
           <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-[color:var(--billing-text-secondary)] sm:max-w-sm">
             <span className="sr-only">Search contracts</span>
@@ -1003,26 +1146,6 @@ export function ContractsPage({ api }: Props) {
 
       {error ? <ContractAlert tone="danger">{error}</ContractAlert> : null}
       {success ? <ContractAlert tone="accent">{success}</ContractAlert> : null}
-      {contractsWithoutCustomer.length > 0 ? (
-        <div className="mb-3 flex justify-end">
-          <button
-            type="button"
-            aria-expanded={missingCustomersOpen}
-            onClick={() => setMissingCustomersOpen((current) => !current)}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800"
-          >
-            <span
-              aria-hidden
-              className="flex h-5 w-5 items-center justify-center rounded-full border border-current font-serif text-[11px] font-bold italic leading-none"
-            >
-              i
-            </span>
-            {contractsWithoutCustomer.length} contract
-            {contractsWithoutCustomer.length === 1 ? '' : 's'} with no customer
-            <span aria-hidden>{missingCustomersOpen ? '▴' : '▾'}</span>
-          </button>
-        </div>
-      ) : null}
       {missingCustomersOpen && contractsWithoutCustomer.length > 0 ? (
         <ul className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
           {contractsWithoutCustomer.map((row) => (
@@ -1093,7 +1216,7 @@ export function ContractsPage({ api }: Props) {
                             {customerNameByCode[String(r.customerCode ?? '').trim().toUpperCase()]}
                           </p>
                         ) : null}
-                        <p className="text-sm font-normal text-slate-600">{r.contractNumber}</p>
+                        <ContractNumberChip contractNumber={r.contractNumber} />
                       </div>
                       <StatusBadge status={displayContractStatus(r)} />
                     </div>
@@ -1102,9 +1225,6 @@ export function ContractsPage({ api }: Props) {
                         category={r.category}
                         categories={r.categories}
                         aircraftTypes={r.aircraftTypes}
-                        airlineName={
-                          customerNameByCode[String(r.customerCode ?? '').trim().toUpperCase()]
-                        }
                         customerNatures={
                           customerNatureByCode[String(r.customerCode ?? '').trim().toUpperCase()]
                         }
@@ -1197,7 +1317,9 @@ export function ContractsPage({ api }: Props) {
               getRowClassName={(r) =>
                 isContractExpiredRow(r) ? 'contract-row-expired' : undefined
               }
+              tableClassName="!w-full"
               emptyMessage="No contracts"
+              maxScrollHeight="calc(75dvh - 2.25rem)"
               footer={`${visibleContractRows.length} contract${visibleContractRows.length === 1 ? '' : 's'}${
                 visibleContractRows.length !== rows.length ? ` of ${rows.length}` : ''
               }`}
@@ -1235,7 +1357,7 @@ export function ContractsPage({ api }: Props) {
                     const airlineName = customerNameByCode[code];
                     const expanded = expandedContracts.has(r._id);
                     return (
-                    <div className={contractUi.identityCell}>
+                    <div className={cn(contractUi.identityCell, 'flex items-start gap-2')}>
                       <button
                         type="button"
                         onClick={() =>
@@ -1246,27 +1368,38 @@ export function ContractsPage({ api }: Props) {
                             return next;
                           })
                         }
-                        className="mb-1 inline-flex items-center gap-1 text-xs font-semibold text-slate-500"
+                        className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition-colors hover:border-[#1C0770] hover:text-[#1C0770] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--billing-accent)]/40"
                         aria-expanded={expanded}
+                        aria-label={
+                          expanded
+                            ? `Show less of ${r.contractNumber}`
+                            : `Show every aircraft and SGHA term of ${r.contractNumber}`
+                        }
+                        title={expanded ? 'Show less' : 'Show every aircraft and SGHA term'}
                       >
                         <ChevronDown
                           className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-180')}
                           aria-hidden
                         />
-                        {expanded ? 'Hide details' : 'Show details'}
                       </button>
-                      {airlineName ? (
-                        <p className="text-sm font-bold leading-tight text-slate-900">{airlineName}</p>
-                      ) : null}
-                      <p className="text-sm font-normal text-slate-600">{r.contractNumber}</p>
-                      <ContractCoverageBadge contract={r} />
+                      <div className="min-w-0">
+                        <p
+                          className={cn(
+                            'text-[15px] font-bold leading-tight',
+                            airlineName ? 'text-slate-900' : 'text-amber-700',
+                          )}
+                        >
+                          {airlineName || (code ? `${code} · no customer` : 'No customer')}
+                        </p>
+                        <ContractNumberChip contractNumber={r.contractNumber} />
+                      </div>
                     </div>
                     );
                   },
                 },
                 {
                   key: 'cat',
-                  header: 'Category',
+                  header: 'Coverage',
                   render: (r) => {
                     const code = String(r.customerCode ?? '').trim().toUpperCase();
                     return (
@@ -1274,17 +1407,16 @@ export function ContractsPage({ api }: Props) {
                       category={r.category}
                       categories={r.categories}
                       aircraftTypes={r.aircraftTypes}
-                      airlineName={customerNameByCode[code]}
                       customerNatures={customerNatureByCode[code]}
                       forceFreighter={contractIdentityIsFreighter(r, customerNameByCode[code])}
+                      trailing={<ContractCoverageBadge contract={r} className="!mt-0" />}
                     />
                     );
                   },
                 },
                 {
                   key: 'aircraft',
-                  header: 'Aircraft type',
-                  className: 'w-[8rem]',
+                  header: 'Aircraft',
                   render: (r) => (
                     <ContractAircraftTypeCell
                       aircraftTypes={r.aircraftTypes}
@@ -1294,8 +1426,7 @@ export function ContractsPage({ api }: Props) {
                 },
                 {
                   key: 'concessions',
-                  header: 'SGHA',
-                  className: 'w-[12rem]',
+                  header: 'SGHA terms',
                   render: (r) => (
                     <ContractSghaCell contract={r} expanded={expandedContracts.has(r._id)} />
                   ),
@@ -1303,25 +1434,46 @@ export function ContractsPage({ api }: Props) {
                 {
                   key: 'valid',
                   header: 'Validity',
-                  className: 'min-w-[11rem]',
                   render: (r) => (
                     <ContractValidityCell
                       priceValidFrom={r.priceValidFrom}
                       priceValidTo={r.priceValidTo}
+                      trailing={<StatusBadge status={displayContractStatus(r)} />}
                     />
                   ),
                 },
                 {
-                  key: 'status',
-                  header: 'Status',
-                  render: (r) => <StatusBadge status={displayContractStatus(r)} />,
-                },
-                {
                   key: 'actions',
-                  header: 'Actions',
-                  className: 'w-[11.5rem] text-right',
+                  header: <span className="sr-only">Actions</span>,
+                  // Pinned to the right edge. Hovering this cell slides the actions out.
+                  className: 'group/actions sticky right-0 w-14 text-right',
                   render: (r) => (
-                    <div className="inline-flex items-center justify-end gap-0.5">
+                    <div className="relative inline-flex justify-end" data-contract-actions>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenActionsId((current) => (current === r._id ? null : r._id))
+                        }
+                        className={contractUi.iconBtn}
+                        aria-expanded={openActionsId === r._id}
+                        aria-label={`Actions for ${r.contractNumber}`}
+                        title="Actions"
+                      >
+                        <MoreHorizontal className="h-4 w-4" aria-hidden />
+                      </button>
+                    <div
+                      role="group"
+                      aria-label={`Actions for ${r.contractNumber}`}
+                      className={cn(
+                        // Sits just left of the handle. The right padding keeps the pointer
+                        // inside this cell while it moves from the handle to the buttons.
+                        'absolute right-full top-1/2 z-10 -translate-y-1/2 pr-1.5 transition-opacity duration-150',
+                        openActionsId === r._id
+                          ? 'opacity-100'
+                          : 'pointer-events-none opacity-0 group-hover/actions:pointer-events-auto group-hover/actions:opacity-100 group-focus-within/actions:pointer-events-auto group-focus-within/actions:opacity-100',
+                      )}
+                    >
+                    <div className="flex items-center gap-0.5 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
                       <button
                         type="button"
                         onClick={() => setViewRecord(r)}
@@ -1374,6 +1526,8 @@ export function ContractsPage({ api }: Props) {
                       >
                         <Trash2 className="h-4 w-4" aria-hidden />
                       </button>
+                    </div>
+                    </div>
                     </div>
                   ),
                 },

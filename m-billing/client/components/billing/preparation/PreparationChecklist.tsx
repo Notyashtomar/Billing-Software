@@ -226,6 +226,10 @@ export function PreparationChecklist({
               <p className="mt-1 text-xs text-amber-900">
                 Enable to bill this cancelled movement and apply chargeable BHS package percent.
               </p>
+              <p className="mt-1 text-xs text-amber-900">
+                When the contract has a cancellation percent for this notice, that percent is applied
+                as well. Enter 100 here to charge exactly the contract percent.
+              </p>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
                 <label className="inline-flex items-center gap-2 text-sm text-gray-800">
                   <Checkbox

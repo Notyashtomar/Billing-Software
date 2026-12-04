@@ -691,6 +691,11 @@ export class BillingInvoicesService {
     };
   }
 
+  async pdfDownloadName(ctx: StationScopeContext, id: string): Promise<string> {
+    const header = await this.getHeader(ctx, id);
+    return invoicePdfFileName(header);
+  }
+
   async getPdf(ctx: StationScopeContext, id: string, actor: BillingActor) {
     const header = await this.getHeader(ctx, id);
     await this.assertRafLinesHaveRates(header);

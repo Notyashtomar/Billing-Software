@@ -33,6 +33,36 @@ function stationForInvoiceContract(
   return fromHeader || fromCtx;
 }
 
+type PricedAdsContract = {
+  adsEquipmentRules?: Array<{ unitPriceINR?: number | null; unitPriceUSD?: number | null }> | null;
+} | null | undefined;
+
+function ruleHasPositivePrice(rule: { unitPriceINR?: number | null; unitPriceUSD?: number | null }): boolean {
+  const inr = Number(rule.unitPriceINR);
+  const usd = Number(rule.unitPriceUSD);
+  return (Number.isFinite(inr) && inr > 0) || (Number.isFinite(usd) && usd > 0);
+}
+
+export function contractHasPricedAdsRule(contract: PricedAdsContract): boolean {
+  return (contract?.adsEquipmentRules ?? []).some(ruleHasPositivePrice);
+}
+
+/**
+ * Follow a changed airline code only when the new contract can still price an
+ * ADS invoice. China Airlines cargo flights now arrive as CI, and CI's contract
+ * lists the equipment with no price, so following it rebuilds the invoice at 0.
+ */
+export function shouldFollowReplacementCustomer(input: {
+  invoiceCategory?: string | null;
+  currentContract: PricedAdsContract;
+  replacementContract: PricedAdsContract;
+}): boolean {
+  const category = String(input.invoiceCategory ?? '').trim().toUpperCase();
+  if (category !== 'ADS') return true;
+  if (!contractHasPricedAdsRule(input.currentContract)) return true;
+  return contractHasPricedAdsRule(input.replacementContract);
+}
+
 const contractLookupCache = new Map<
   string,
   { at: number; value: (BillingContract & { _id?: unknown }) | null }

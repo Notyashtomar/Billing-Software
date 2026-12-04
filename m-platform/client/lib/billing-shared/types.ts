@@ -227,6 +227,8 @@ export interface BillingContractConditionalCharges {
   ronAdditionalPercent?: number;
   lateArrivalAdditionalPercent?: number;
   extraGroundTimeAdditionalPercent?: number;
+  /** Added on top when the flight runs more than six hours past its schedule. */
+  delayChargesPercent?: number;
   /** International arrival + domestic departure: % over the domestic comprehensive rate. */
   splitIntArrivalDomDeparturePercent?: number;
   /** Domestic arrival + international departure: % over the international comprehensive rate. */
@@ -372,6 +374,10 @@ export interface BillingContract {
   adsBillingEnabled?: boolean;
   /** When true, BME equipment is included on ADS invoices. Off leaves it unbilled. */
   billBmeEquipment?: boolean;
+  /** Stepped delay, cancellation windows and change-of-load percents. */
+  chargeTiers?: import('./contract-charge-tiers').ContractChargeTiers;
+  /** Equipment not named in the ADS rules is charged at the station adhoc tariff. */
+  chargeUnlistedAdsAtTariff?: boolean;
   /** USD invoices for the selected categories print an INR column beside USD. */
   inrUsdInvoiceEnabled?: boolean;
   inrUsdInvoiceCategories?: string[];

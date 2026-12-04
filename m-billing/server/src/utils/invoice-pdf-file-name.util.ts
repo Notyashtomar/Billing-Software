@@ -1,50 +1,76 @@
 /**
- * Uniform invoice PDF file name for every station: `station-service-month`
- * e.g. `dxn-bhs-sept.pdf`. Matches the combined month/airline download on the
- * Invoice drafts page so single and merged PDFs are named the same way.
+ * Invoice PDF download name: station + airline + service + month + year, camelCase.
+ * e.g. Delhi, Air Arabia, ADS, September 2026 → `delhiAirArabiaAdsSeptember2026.pdf`.
  */
 
-const MONTH_ABBREV = [
-  'jan',
-  'feb',
-  'mar',
-  'apr',
-  'may',
-  'june',
-  'july',
-  'aug',
-  'sept',
-  'oct',
-  'nov',
-  'dec',
+import { stationDisplayLabel } from '../engines/invoice-pdf.defaults';
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ] as const;
 
-function slug(value: unknown, fallback: string): string {
-  const text = String(value ?? '')
+function wordsOf(value: unknown): string[] {
+  return String(value ?? '')
+    .replace(/[^A-Za-z0-9]+/g, ' ')
     .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return text || fallback;
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
 }
 
-export function invoicePeriodMonthAbbrev(periodStart: Date | string | null | undefined): string {
-  if (!periodStart) return 'period';
+/** Join the parts into one camelCase file stem. The first word stays lowercase. */
+export function toCamelCaseFileStem(parts: Array<unknown>): string {
+  const words = parts.flatMap((part) => wordsOf(part));
+  if (words.length === 0) return 'invoice';
+  return words
+    .map((word, index) =>
+      index === 0 ? word : word.charAt(0).toUpperCase() + word.slice(1),
+    )
+    .join('');
+}
+
+export function invoicePeriodMonthYear(
+  periodStart: Date | string | null | undefined,
+): { month: string; year: string } {
+  if (!periodStart) return { month: '', year: '' };
   const date = periodStart instanceof Date ? periodStart : new Date(periodStart);
-  if (Number.isNaN(date.getTime())) return 'period';
-  return MONTH_ABBREV[date.getUTCMonth()] ?? 'period';
+  if (Number.isNaN(date.getTime())) return { month: '', year: '' };
+  return {
+    month: MONTH_NAMES[date.getUTCMonth()] ?? '',
+    year: String(date.getUTCFullYear()),
+  };
 }
 
 export function invoicePdfFileName(
   header: {
     stationCode?: string | null;
+    customerName?: string | null;
+    customerCode?: string | null;
     invoiceCategory?: string | null;
     billingPeriodStart?: Date | string | null;
   },
   ext = 'pdf',
 ): string {
-  const station = slug(header.stationCode, 'station');
-  const service = slug(header.invoiceCategory, 'invoice');
-  const month = invoicePeriodMonthAbbrev(header.billingPeriodStart);
-  return `${station}-${service}-${month}.${ext}`;
+  const period = invoicePeriodMonthYear(header.billingPeriodStart);
+  const airline = String(header.customerName ?? '').trim() || header.customerCode;
+  const station = header.stationCode ? stationDisplayLabel(header.stationCode) : '';
+  const stem = toCamelCaseFileStem([
+    station,
+    airline,
+    header.invoiceCategory,
+    period.month,
+    period.year,
+  ]);
+  return `${stem}.${ext}`;
 }

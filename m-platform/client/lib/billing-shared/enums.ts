@@ -91,6 +91,9 @@ export const CONTRACT_CONDITIONAL_CHARGE_SCENARIOS = [
   'ronAdditionalPercent',
   'lateArrivalAdditionalPercent',
   'extraGroundTimeAdditionalPercent',
+  // Must stay in this list: the contract form saves exactly these keys, and a
+  // key missing here is erased from the contract on the next save.
+  'delayChargesPercent',
   'splitIntArrivalDomDeparturePercent',
   'splitDomArrivalIntDeparturePercent',
 ] as const;
@@ -118,6 +121,7 @@ export const CONTRACT_CONCESSION_SCENARIOS = [
   'ronAdditionalPercent',
   'lateArrivalAdditionalPercent',
   'extraGroundTimeAdditionalPercent',
+  'delayChargesPercent',
   'splitIntArrivalDomDeparturePercent',
   'splitDomArrivalIntDeparturePercent',
   'domesticCargo',
@@ -147,6 +151,7 @@ export const CONTRACT_CONCESSION_SCENARIO_LABELS: Record<ContractConcessionScena
   ronAdditionalPercent: 'RON additional',
   lateArrivalAdditionalPercent: 'Late arrival additional',
   extraGroundTimeAdditionalPercent: 'Extra ground time additional',
+  delayChargesPercent: 'Delay additional',
   splitIntArrivalDomDeparturePercent: 'Int arrival / Dom departure',
   splitDomArrivalIntDeparturePercent: 'Dom arrival / Int departure',
   domesticCargo: 'Domestic cargo',
@@ -181,6 +186,8 @@ export const CONTRACT_CONCESSION_SCENARIO_HINTS: Record<ContractConcessionScenar
     'Arrival more than 75 minutes after STA — this percent is added',
   extraGroundTimeAdditionalPercent:
     'Same-sector ground time beyond 75 minutes — this percent is added',
+  delayChargesPercent:
+    'Arrival or departure more than six hours past schedule — this percent is added',
   splitIntArrivalDomDeparturePercent:
     'Delhi international arrival and domestic departure — this percent over the domestic comprehensive rate',
   splitDomArrivalIntDeparturePercent:
@@ -212,6 +219,7 @@ export function emptyContractConcessionRates(): Record<ContractConcessionScenari
     ronAdditionalPercent: '',
     lateArrivalAdditionalPercent: '',
     extraGroundTimeAdditionalPercent: '',
+    delayChargesPercent: '',
     splitIntArrivalDomDeparturePercent: '',
     splitDomArrivalIntDeparturePercent: '',
     domesticCargo: '',

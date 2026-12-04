@@ -72,6 +72,14 @@ import {
   BillingRateCardsController,
 } from './controllers/billing-contracts.controller';
 import { BillingPriceCardAirlinesController } from './controllers/billing-price-card-airlines.controller';
+import { BillingAdsUnbilledController } from './controllers/billing-ads-unbilled.controller';
+import { BillingAdsUnbilledService } from './services/billing-ads-unbilled.service';
+import {
+  BillingOtherChargesController,
+  BillingPaymentsController,
+} from './controllers/billing-other-charges.controller';
+import { BillingOtherChargesService } from './services/billing-other-charges.service';
+import { BillingPaymentsService } from './services/billing-payments.service';
 import { BillingRafAdhocRatesController } from './controllers/billing-raf-adhoc-rates.controller';
 import {
   BillingExchangeRatesController,
@@ -165,6 +173,9 @@ import type { StationScopeContext } from 'src/common/station/station-scope';
     BillingContractsController,
     BillingRateCardsController,
     BillingPriceCardAirlinesController,
+    BillingAdsUnbilledController,
+    BillingOtherChargesController,
+    BillingPaymentsController,
     BillingRafAdhocRatesController,
     BillingSettingsController,
     BillingTaxRulesController,
@@ -231,6 +242,7 @@ import type { StationScopeContext } from 'src/common/station/station-scope';
     BillingContractsService,
     BillingRateCardsService,
     BillingPriceCardAirlinesService,
+    BillingAdsUnbilledService,
     BillingRafAdhocRatesService,
     BillingSettingsService,
     BillingTaxRulesService,
@@ -278,6 +290,8 @@ import type { StationScopeContext } from 'src/common/station/station-scope';
     BillingAircraftMasterService,
     BillingEquipmentMasterService,
     BillingAeraTariffService,
+    BillingOtherChargesService,
+    BillingPaymentsService,
     LegacyNavBridgeService,
   ],
   exports: [
