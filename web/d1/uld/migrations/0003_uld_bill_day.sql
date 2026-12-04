@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS uld_bill_day (station_code TEXT NOT NULL, bill_month TEXT NOT NULL, airline_code TEXT NOT NULL, service_date TEXT NOT NULL, group_id TEXT NOT NULL, qty_in REAL NOT NULL, qty_out REAL NOT NULL, balance REAL NOT NULL, flights REAL, updated_at TEXT NOT NULL, PRIMARY KEY (station_code, bill_month, airline_code, service_date, group_id));
+CREATE INDEX IF NOT EXISTS idx_uld_bill_day_airline ON uld_bill_day (station_code, bill_month, airline_code, service_date);
