@@ -254,6 +254,15 @@ export function adsEquipmentFamilyKey(value: unknown): string | null {
   const ladder = stepLadderFamilyKey(stripped, compact);
   if (ladder) return ladder;
 
+  if (
+    compact.includes('CONVEYORBELTLOADER') ||
+    compact.includes('BAGGAGEFREIGHTLOADER') ||
+    /\bBELT\s+LOADER\b/.test(stripped) ||
+    /^(BFL|CBL)$/.test(compact)
+  ) {
+    return 'BELT-LOADER';
+  }
+
   return null;
 }
 
@@ -412,8 +421,9 @@ export function isGpuAdsEquipmentLabel(...values: unknown[]): boolean {
 }
 
 /**
- * A flight that logs only "Ground Power Unit (BME)" is using the chargeable GPU.
- * BME stays off the invoice when the same flight also logs a named GPU.
+ * Marks a BME GPU that is the only GPU logged on that flight.
+ * Billing still follows the contract ADS clause: BME stays off the invoice
+ * unless `billBmeEquipment` is on, including when this flag is set.
  */
 export function markSoleFlightGpuBme<
   T extends {

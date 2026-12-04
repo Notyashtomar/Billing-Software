@@ -8,6 +8,7 @@ import type { StationScopeContext } from '../common/station-scope';
 import {
   BulkCreateBillingPriceCardAirlinesDto,
   ListBillingPriceCardAirlinesQueryDto,
+  RevisePriceCardsDto,
   UpdateBillingPriceCardAirlineDto,
 } from '../dto/billing-price-card-airline.dto';
 import { BillingPriceCardAirlinesService } from '../services/billing-price-card-airlines.service';
@@ -34,6 +35,25 @@ export class BillingPriceCardAirlinesController {
     @CurrentBillingActor() actor: { userId: string; userName: string },
   ) {
     return this.service.createBulk(station, dto, actor);
+  }
+
+  /** What a dated price revision would change. Writes nothing. */
+  @Post('revision/preview')
+  previewRevision(
+    @CurrentBillingStation() station: StationScopeContext,
+    @Body() dto: RevisePriceCardsDto,
+  ) {
+    return this.service.previewRevision(station, dto);
+  }
+
+  @Post('revision/apply')
+  @SkipTimeout()
+  applyRevision(
+    @CurrentBillingStation() station: StationScopeContext,
+    @Body() dto: RevisePriceCardsDto,
+    @CurrentBillingActor() actor: { userId: string; userName: string },
+  ) {
+    return this.service.applyRevision(station, dto, actor);
   }
 
   @Patch(':id')

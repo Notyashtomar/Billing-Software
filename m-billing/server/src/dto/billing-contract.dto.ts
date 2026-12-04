@@ -452,6 +452,55 @@ export class ContractConditionalChargesDto {
   splitDomArrivalIntDeparturePercent?: number;
 }
 
+export class ContractDelayStepDto {
+  @IsNumber()
+  @Min(0)
+  afterHours: number;
+
+  @IsNumber()
+  @Min(0)
+  @Max(1000)
+  percent: number;
+}
+
+export class ContractCancellationWindowDto {
+  @IsNumber()
+  @Min(0)
+  withinHours: number;
+
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  percent: number;
+}
+
+/** Stepped delay, cancellation windows and change-of-load percents. */
+export class ContractChargeTiersDto {
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ContractDelayStepDto)
+  delaySteps?: ContractDelayStepDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ContractCancellationWindowDto)
+  cancellationWindows?: ContractCancellationWindowDto[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  technicalChangeOfLoadPercent?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  returnToRampChangeOfLoadPercent?: number;
+}
+
 export class ContractFortnightMonthRatePartDto {
   @IsInt()
   @Min(1)
@@ -600,6 +649,15 @@ export class CreateBillingContractDto {
   @ValidateNested()
   @Type(() => ContractConditionalChargesDto)
   conditionalCharges?: ContractConditionalChargesDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ContractChargeTiersDto)
+  chargeTiers?: ContractChargeTiersDto;
+
+  @IsOptional()
+  @IsBoolean()
+  chargeUnlistedAdsAtTariff?: boolean;
 
   @IsOptional()
   @IsBoolean()
@@ -784,6 +842,15 @@ export class UpdateBillingContractDto {
   @ValidateNested()
   @Type(() => ContractConditionalChargesDto)
   conditionalCharges?: ContractConditionalChargesDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ContractChargeTiersDto)
+  chargeTiers?: ContractChargeTiersDto;
+
+  @IsOptional()
+  @IsBoolean()
+  chargeUnlistedAdsAtTariff?: boolean;
 
   @IsOptional()
   @IsBoolean()

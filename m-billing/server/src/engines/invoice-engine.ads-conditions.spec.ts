@@ -172,9 +172,10 @@ describe('InvoiceEngineService ADS contract conditions', () => {
     expect(composed.lines[0].sourceRef?.standbyChargePercent).toBeUndefined();
   });
 
-  it('bills a BME ground power unit as GPU-140KV when the flight has no other GPU', async () => {
+  it('bills a BME ground power unit as GPU-140KV only when the contract ADS clause is on', async () => {
     const contract = {
       adsBillingEnabled: true,
+      billBmeEquipment: false,
       conditionalCharges: {},
       adsEquipmentRules: [
         {
@@ -186,7 +187,23 @@ describe('InvoiceEngineService ADS contract conditions', () => {
         },
       ],
     };
-    const onlyBme = await compose(
+    await expect(
+      compose(
+        service,
+        [
+          use({
+            serial: '1',
+            equipment: 'Ground Power Unit (BME)',
+            uom: 'Per Hour',
+            usageHours: 1.5,
+            remarks: '01:30',
+          }),
+        ],
+        contract,
+      ),
+    ).rejects.toThrow(/No billable invoice lines/);
+
+    const onlyBmeBilled = await compose(
       service,
       [
         use({
@@ -197,11 +214,11 @@ describe('InvoiceEngineService ADS contract conditions', () => {
           remarks: '01:30',
         }),
       ],
-      contract,
+      { ...contract, billBmeEquipment: true },
     );
-    expect(onlyBme.lines).toHaveLength(1);
-    expect(onlyBme.lines[0].description).toBe('Ground Power Unit-140 KV');
-    expect(onlyBme.lines[0].unitPrice).toBe(6600);
+    expect(onlyBmeBilled.lines).toHaveLength(1);
+    expect(onlyBmeBilled.lines[0].description).toBe('Ground Power Unit-140 KV');
+    expect(onlyBmeBilled.lines[0].unitPrice).toBe(6600);
 
     const besideNamedGpu = await compose(
       service,

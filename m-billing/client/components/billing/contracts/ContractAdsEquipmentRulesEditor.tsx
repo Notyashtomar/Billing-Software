@@ -9,6 +9,12 @@ import {
   parseAdsEquipmentRulesWorkbook,
 } from './adsEquipmentRulesExcel';
 import type { EquipmentMasterRecord } from '@/lib/billing-api';
+import {
+  ADS_RULE_CONDITION_OPTIONS,
+  buildAdsRuleRemark,
+  parseAdsRuleCondition,
+  type AdsRuleConditionKind,
+} from '@/lib/billing-shared/ads-rule-condition';
 import type {
   BillingContractAdsEquipmentRule,
   BillingServiceCatalogItem,
@@ -411,6 +417,80 @@ function CumulativeMonthlyBasisMenu({
             })
           )}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Special condition for one equipment rule. Saves the exact wording the billing
+ * engine reads, so the user picks from a list instead of typing it.
+ */
+function AdsRuleConditionField({
+  rowNumber,
+  remarks,
+  disabled,
+  onChange,
+}: {
+  rowNumber: number;
+  remarks: string | undefined;
+  disabled?: boolean;
+  onChange: (remarks: string | undefined) => void;
+}) {
+  const condition = parseAdsRuleCondition(remarks);
+  // Keeps "A number free each month" selected while the count is still empty.
+  const [pendingMonthly, setPendingMonthly] = useState(false);
+  const kind: AdsRuleConditionKind =
+    condition.kind === 'none' && pendingMonthly ? 'monthly_free' : condition.kind;
+
+  return (
+    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
+      <select
+        value={kind}
+        disabled={disabled}
+        aria-label={`Special condition row ${rowNumber}`}
+        title="Special condition for this equipment"
+        onChange={(event) => {
+          const next = event.target.value as AdsRuleConditionKind;
+          setPendingMonthly(next === 'monthly_free');
+          if (next === 'monthly_free') {
+            onChange(buildAdsRuleRemark({ kind: 'none' }, remarks));
+            return;
+          }
+          onChange(buildAdsRuleRemark({ kind: next }, remarks));
+        }}
+        className="h-7 min-w-0 flex-1 rounded-md border border-gray-200 bg-gray-50 px-1.5 text-[11px] text-gray-700"
+      >
+        {ADS_RULE_CONDITION_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+        {condition.kind === 'other' ? <option value="other">Note: {condition.note}</option> : null}
+      </select>
+      {kind === 'monthly_free' ? (
+        <input
+          type="number"
+          min={1}
+          step={1}
+          inputMode="numeric"
+          disabled={disabled}
+          value={condition.kind === 'monthly_free' ? condition.monthlyFree : ''}
+          placeholder="Count"
+          aria-label={`Free each month row ${rowNumber}`}
+          onChange={(event) => {
+            const count = Math.floor(Number(event.target.value));
+            onChange(
+              buildAdsRuleRemark(
+                Number.isFinite(count) && count > 0
+                  ? { kind: 'monthly_free', monthlyFree: count }
+                  : { kind: 'none' },
+                remarks,
+              ),
+            );
+          }}
+          className="h-7 w-20 rounded-md border border-gray-300 px-1.5 text-[11px]"
+        />
       ) : null}
     </div>
   );
@@ -901,6 +981,14 @@ export function ContractAdsEquipmentRulesEditor({
                           <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-gray-500">
                             {rule.category === 'Dom' ? 'Domestic' : 'International'}
                           </p>
+                        ) : null}
+                        {String(rule.serviceCode ?? '').trim() ? (
+                          <AdsRuleConditionField
+                            rowNumber={index + 1}
+                            remarks={rule.remarks}
+                            disabled={disabled}
+                            onChange={(remarks) => updateRule(index, { remarks })}
+                          />
                         ) : null}
                       </td>
                       <td className="px-2 py-2">

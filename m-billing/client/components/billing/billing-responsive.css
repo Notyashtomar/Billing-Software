@@ -32,6 +32,24 @@
   max-height: none;
 }
 
+/*
+ * A table given a height cap scrolls inside its card, so its header row stays
+ * in place. The cap itself comes from the inline max-height.
+ */
+.billing-app .billing-table-scroll.billing-table-scroll--inner {
+  overflow-y: auto;
+}
+
+/* The contracts header tint is slightly see-through; rows must not show under it. */
+.contract-workspace .billing-table-scroll--inner .billing-table thead th {
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--billing-surface-muted) 90%, rgba(28, 7, 112, 0.06)),
+      color-mix(in srgb, var(--billing-surface-muted) 90%, rgba(28, 7, 112, 0.06))
+    ),
+    var(--billing-surface);
+}
+
 .billing-app .billing-table-scroll-hint {
   display: none;
   margin-bottom: 0.5rem;

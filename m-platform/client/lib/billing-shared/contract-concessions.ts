@@ -63,7 +63,7 @@ export function parseConcessionRatesForm(
 ): BillingContractConcessionRates | undefined {
   const out: BillingContractConcessionRates = {};
   for (const scenario of CONTRACT_FEE_CONCESSION_SCENARIOS) {
-    const trimmed = form[scenario].trim();
+    const trimmed = String(form[scenario] ?? '').trim();
     if (!trimmed) continue;
     const n = Number(trimmed);
     if (Number.isFinite(n) && n >= 0 && n <= 100) {
@@ -121,7 +121,7 @@ export function parseConditionalChargesForm(
 ): BillingContractConditionalCharges | undefined {
   const out: BillingContractConditionalCharges = {};
   for (const scenario of CONTRACT_CONDITIONAL_CHARGE_SCENARIOS) {
-    const trimmed = form[scenario].trim();
+    const trimmed = String(form[scenario] ?? '').trim();
     if (!trimmed) continue;
     const n = Number(trimmed);
     if (Number.isFinite(n) && n >= 0 && n <= 100) {

@@ -59,6 +59,12 @@ import {
   BillingEquipmentMasterSchema,
 } from './billing-equipment-master.schema';
 import { BillingAeraTariff, BillingAeraTariffSchema } from './billing-aera-tariff.schema';
+import {
+  BillingOtherCharge,
+  BillingOtherChargeSchema,
+  BillingPayment,
+  BillingPaymentSchema,
+} from './billing-other-charge.schema';
 
 /** Registers all billing entities as discriminators on the single `billing` collection. */
 export const billingMongooseFeature = {
@@ -164,5 +170,11 @@ export const billingMongooseFeature = {
       schema: BillingAeraTariffSchema,
       value: BillingDocType.AeraTariff,
     },
+    {
+      name: BillingOtherCharge.name,
+      schema: BillingOtherChargeSchema,
+      value: BillingDocType.OtherCharge,
+    },
+    { name: BillingPayment.name, schema: BillingPaymentSchema, value: BillingDocType.Payment },
   ],
 };

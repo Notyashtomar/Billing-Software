@@ -15,6 +15,16 @@ export function ContractEditorPage({ api, contractId }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isNew = contractId === 'new';
+  // `?tab=clauses` opens the editor on ADS and Clauses, e.g. from the ADS unbilled page.
+  const tabParam = searchParams.get('tab');
+  const initialTab =
+    tabParam === 'general' ||
+    tabParam === 'aircraft' ||
+    tabParam === 'sgha' ||
+    tabParam === 'clauses' ||
+    tabParam === 'document'
+      ? tabParam
+      : null;
   const [record, setRecord] = useState<BillingContract | null>(null);
   const [loading, setLoading] = useState(!isNew);
   const [missing, setMissing] = useState(false);
@@ -71,6 +81,7 @@ export function ContractEditorPage({ api, contractId }: Props) {
       open
       record={isNew ? null : record}
       focusCondition={searchParams.get('condition')}
+      initialTab={initialTab}
       onOpenChange={(open) => {
         if (!open) router.push('/billing/contracts');
       }}

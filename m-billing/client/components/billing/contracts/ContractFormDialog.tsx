@@ -72,6 +72,14 @@ import {
 } from '@/lib/billing-shared/ads-equipment-rules-validity';
 import { sanitizeContractAircraftTypes } from './sanitizeContractAircraftTypes';
 import { type BhsPricingMode } from '@/lib/billing-shared/exclusive-bhs-concession';
+import {
+  chargeTiersFormError,
+  chargeTiersFormFromContract,
+  emptyChargeTiersForm,
+  parseChargeTiersForm,
+  type ContractChargeTiersForm,
+} from '@/lib/billing-shared/contract-charge-tiers';
+import { ContractChargeTierRows } from './ContractChargeTierRows';
 
 function normalizeContractCategory(value: string | undefined | null): ContractCategory {
   return value === 'Dom' || value === 'Int' || value === 'Both' ? value : 'Both';
@@ -246,6 +254,8 @@ type EditableSnapshotInput = {
   additionalCustomerInherit: AdditionalCustomerInheritChoice[];
   contractCategories: ContractSector[];
   billBmeEquipment: boolean;
+  chargeTiers: ContractChargeTiersForm;
+  chargeUnlistedAdsAtTariff: boolean;
   inrUsdInvoiceEnabled: boolean;
   inrUsdInvoiceCategories: string[];
   conditionalExchangeRates: ConditionalRoeForm[];
@@ -422,6 +432,8 @@ type Props = {
   record?: BillingContract | null;
   /** SGHA charge key to scroll into view when the dialog opens. */
   focusCondition?: string | null;
+  /** Tab to show first. `clauses` also opens the ADS equipment rules. */
+  initialTab?: 'general' | 'aircraft' | 'sgha' | 'clauses' | 'document' | null;
   /** `page` renders a full screen with a sidebar. `dialog` keeps the window. */
   presentation?: 'dialog' | 'page';
 };
@@ -443,6 +455,7 @@ export function ContractFormDialog({
   onSaved,
   record,
   focusCondition,
+  initialTab,
   presentation = 'dialog',
 }: Props) {
   const visible = presentation === 'page' || open;
@@ -467,9 +480,11 @@ export function ContractFormDialog({
   const [showRonCharges, setShowRonCharges] = useState(false);
   const [showLateArrivalCharges, setShowLateArrivalCharges] = useState(false);
   const [showExtraGroundCharges, setShowExtraGroundCharges] = useState(false);
+  const [showDelayCharges, setShowDelayCharges] = useState(false);
   const [showSplitTurnaround, setShowSplitTurnaround] = useState(false);
   const [showVolumeRates, setShowVolumeRates] = useState(false);
-  const [showAdditionalTerms, setShowAdditionalTerms] = useState(false);
+  /** The ADS equipment table is long, so it starts closed on the ADS and Clauses tab. */
+  const [showAdsRules, setShowAdsRules] = useState(false);
   const [adsEquipmentRules, setAdsEquipmentRules] = useState<BillingContractAdsEquipmentRule[]>(
     [],
   );
@@ -492,6 +507,10 @@ export function ContractFormDialog({
   const [additionalCustomersOpen, setAdditionalCustomersOpen] = useState(false);
   const [contractCategories, setContractCategories] = useState<ContractSector[]>(['Int']);
   const [billBmeEquipment, setBillBmeEquipment] = useState(false);
+  /** Stepped delay, cancellation windows and change-of-load percents. */
+  const [chargeTiers, setChargeTiers] = useState<ContractChargeTiersForm>(emptyChargeTiersForm);
+  /** Equipment not named in the ADS rules is charged at the station adhoc tariff. */
+  const [chargeUnlistedAdsAtTariff, setChargeUnlistedAdsAtTariff] = useState(false);
   const [inrUsdInvoiceEnabled, setInrUsdInvoiceEnabled] = useState(false);
   const [inrUsdInvoiceCategories, setInrUsdInvoiceCategories] = useState<string[]>([]);
   const [conditionalExchangeRates, setConditionalExchangeRates] = useState<ConditionalRoeForm[]>([]);
@@ -561,6 +580,8 @@ export function ContractFormDialog({
         additionalCustomerInherit,
         contractCategories,
         billBmeEquipment,
+        chargeTiers,
+        chargeUnlistedAdsAtTariff,
         inrUsdInvoiceEnabled,
         inrUsdInvoiceCategories,
         conditionalExchangeRates,
@@ -585,6 +606,8 @@ export function ContractFormDialog({
       additionalCustomerInherit,
       contractCategories,
       billBmeEquipment,
+      chargeTiers,
+      chargeUnlistedAdsAtTariff,
       inrUsdInvoiceEnabled,
       inrUsdInvoiceCategories,
       conditionalExchangeRates,
@@ -629,6 +652,7 @@ export function ContractFormDialog({
       extraGroundTimeAdditionalPercent: validatePercentageField(
         flightConcessions.extraGroundTimeAdditionalPercent,
       ),
+      delayChargesPercent: validatePercentageField(flightConcessions.delayChargesPercent),
       splitIntArrivalDomDeparturePercent: validatePercentageField(
         flightConcessions.splitIntArrivalDomDeparturePercent,
       ),
@@ -736,7 +760,8 @@ export function ContractFormDialog({
           validationErrors.lifoChargesPercent ||
           validationErrors.ronAdditionalPercent ||
           validationErrors.lateArrivalAdditionalPercent ||
-          validationErrors.extraGroundTimeAdditionalPercent,
+          validationErrors.extraGroundTimeAdditionalPercent ||
+          validationErrors.delayChargesPercent,
       );
     if (
       validationErrors.splitIntArrivalDomDeparturePercent ||
@@ -745,7 +770,6 @@ export function ContractFormDialog({
       setShowSplitTurnaround(true);
     }
     if (!termError) return;
-    setShowAdditionalTerms(true);
     if (divertedError) setShowDivertedConcessions(true);
     if (validationErrors.returnToRamp) setShowReturnToRampConcession(true);
     if (validationErrors.originateTerminatePercent) setShowOriginateTerminate(true);
@@ -760,6 +784,7 @@ export function ContractFormDialog({
     if (validationErrors.ronAdditionalPercent) setShowRonCharges(true);
     if (validationErrors.lateArrivalAdditionalPercent) setShowLateArrivalCharges(true);
     if (validationErrors.extraGroundTimeAdditionalPercent) setShowExtraGroundCharges(true);
+    if (validationErrors.delayChargesPercent) setShowDelayCharges(true);
   }, [validationErrors]);
 
   const resolvedRoeRate = useMemo(() => resolveRateToInr(roe?.rateToINR), [roe?.rateToINR]);
@@ -772,6 +797,7 @@ export function ContractFormDialog({
     setFlightConcessions({
       ...emptyConcessionRatesForm(),
     });
+    setChargeTiers(emptyChargeTiersForm());
     setShowDivertedConcessions(false);
     setShowReturnToRampConcession(false);
     setShowOriginateTerminate(false);
@@ -782,8 +808,8 @@ export function ContractFormDialog({
     setShowRonCharges(false);
     setShowLateArrivalCharges(false);
     setShowExtraGroundCharges(false);
+    setShowDelayCharges(false);
     setShowSplitTurnaround(false);
-    setShowAdditionalTerms(false);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -857,7 +883,8 @@ export function ContractFormDialog({
   useEffect(() => {
     if (!visible) return;
     setError('');
-    setActiveTab(focusCondition ? 'sgha' : 'general');
+    setActiveTab(focusCondition ? 'sgha' : initialTab ?? 'general');
+    if (!focusCondition && initialTab === 'clauses') setShowAdsRules(true);
     void loadCustomers();
     void loadAdsServices();
     void loadEquipmentMaster();
@@ -964,7 +991,6 @@ export function ContractFormDialog({
       setClauses(nextClauses);
       setFlightConcessions(nextFlightConcessions);
       setShowVolumeRates(false);
-      setShowAdditionalTerms(focusedPanel != null && focusedPanel !== 'split');
       setShowDivertedConcessions(focusedPanel === 'diverted');
       setShowReturnToRampConcession(focusedPanel === 'returnToRamp');
       setShowOriginateTerminate(focusedPanel === 'originate');
@@ -1000,6 +1026,9 @@ export function ContractFormDialog({
       setInheritEditor(null);
       setContractCategories(contractSectorsFromRecord(record));
       setBillBmeEquipment(record.billBmeEquipment === true);
+      const nextChargeTiers = chargeTiersFormFromContract(record);
+      setChargeTiers(nextChargeTiers);
+      setChargeUnlistedAdsAtTariff(record.chargeUnlistedAdsAtTariff === true);
       setInrUsdInvoiceEnabled(record.inrUsdInvoiceEnabled === true);
       setInrUsdInvoiceCategories(record.inrUsdInvoiceCategories ?? []);
       const savedConditionalRoe = (record.conditionalExchangeRates ?? []).map((row) => ({
@@ -1080,6 +1109,8 @@ export function ContractFormDialog({
           })),
           contractCategories: contractSectorsFromRecord(record),
           billBmeEquipment: record.billBmeEquipment === true,
+          chargeTiers: nextChargeTiers,
+          chargeUnlistedAdsAtTariff: record.chargeUnlistedAdsAtTariff === true,
           inrUsdInvoiceEnabled: record.inrUsdInvoiceEnabled === true,
           inrUsdInvoiceCategories: record.inrUsdInvoiceCategories ?? [],
           conditionalExchangeRates: (record.conditionalExchangeRates ?? []).map((row) => ({
@@ -1112,6 +1143,8 @@ export function ContractFormDialog({
       setInheritEditor(null);
       setContractCategories(['Int']);
       setBillBmeEquipment(false);
+      setChargeTiers(emptyChargeTiersForm());
+      setChargeUnlistedAdsAtTariff(false);
       setInrUsdInvoiceEnabled(false);
       setInrUsdInvoiceCategories([]);
       setConditionalExchangeRates([]);
@@ -1162,6 +1195,8 @@ export function ContractFormDialog({
           additionalCustomerInherit: [],
           contractCategories: ['Int'],
           billBmeEquipment: false,
+          chargeTiers: emptyChargeTiersForm(),
+          chargeUnlistedAdsAtTariff: false,
           inrUsdInvoiceEnabled: false,
           inrUsdInvoiceCategories: [],
           conditionalExchangeRates: [],
@@ -1172,7 +1207,7 @@ export function ContractFormDialog({
       );
     }
     setAvailableAircraftTypes([]);
-  }, [visible, record, focusCondition, loadCustomers, loadAdsServices, loadEquipmentMaster, loadAdvanceAircraftCatalog]);
+  }, [visible, record, focusCondition, initialTab, loadCustomers, loadAdsServices, loadEquipmentMaster, loadAdvanceAircraftCatalog]);
 
   useEffect(() => {
     if (!visible || !focusCondition) return;
@@ -1324,6 +1359,12 @@ export function ContractFormDialog({
       setError('Fix the highlighted input errors before saving the contract.');
       return;
     }
+    const chargeTiersProblem = chargeTiersFormError(chargeTiers);
+    if (chargeTiersProblem) {
+      setActiveTab('sgha');
+      setError(chargeTiersProblem);
+      return;
+    }
 
     setSaving(true);
 
@@ -1414,6 +1455,8 @@ export function ContractFormDialog({
             };
       if (adsRulesPayload.some((rule) => (rule.aircraftTypes?.length ?? 0) === 0)) {
         setError('Select at least one aircraft for each ADS equipment rule.');
+        setActiveTab('clauses');
+        setShowAdsRules(true);
         setSaving(false);
         return;
       }
@@ -1425,7 +1468,6 @@ export function ContractFormDialog({
       });
       if (incompleteConditionalRoe) {
         setError('Enter a conditional ROE greater than zero and select at least one service type.');
-        setShowAdditionalTerms(true);
         setShowConditionalRoe(true);
         setSaving(false);
         return;
@@ -1509,6 +1551,8 @@ export function ContractFormDialog({
           priceValidTo: form.priceValidTo,
           aircraftTypes,
           conditionalCharges,
+          chargeTiers: parseChargeTiersForm(chargeTiers),
+          chargeUnlistedAdsAtTariff,
           cancellationWithinHours: normalizedCancellationWithinHours,
           clauses: clausePayload,
           adsBillingEnabled: adsRulesPayload.length > 0,
@@ -1559,6 +1603,8 @@ export function ContractFormDialog({
           priceValidTo: form.priceValidTo,
           aircraftTypes,
           conditionalCharges,
+          chargeTiers: parseChargeTiersForm(chargeTiers),
+          chargeUnlistedAdsAtTariff,
           cancellationWithinHours: normalizedCancellationWithinHours,
           clauses: clausePayload,
           adsBillingEnabled: adsRulesPayload.length > 0,
@@ -1621,8 +1667,8 @@ export function ContractFormDialog({
     },
     {
       value: 'clauses',
-      label: 'Clauses',
-      hint: 'Terms & ADS',
+      label: 'ADS and Clauses',
+      hint: 'ADS rules & clauses',
       short: 'C',
     },
     {
@@ -1800,9 +1846,10 @@ export function ContractFormDialog({
               <TabsContent value="general" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
                 <ContractSection
                   title="Identity & validity"
-                  description="Contract name, airline, flight category, and price window."
+                  description="Contract name, airline, flight category, and price window. Flights in the price window use this contract and its ADS lines."
                 >
-                <div className="grid min-w-0 gap-4">
+                <div className="grid min-w-0 gap-3 lg:grid-cols-12 lg:items-start">
+                  <div className="min-w-0 lg:col-span-4">
                   <ContractField label="Contract name" htmlFor="contractNumber">
                     <ContractInput
                       id="contractNumber"
@@ -1811,9 +1858,10 @@ export function ContractFormDialog({
                       required={!isEdit}
                     />
                   </ContractField>
+                  </div>
 
                   {!isEdit ? (
-                    <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                    <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:col-span-8">
                       <ContractField label="Customer" htmlFor="customerCode">
                         <ContractSystemSelect
                           id="customerCode"
@@ -1836,7 +1884,7 @@ export function ContractFormDialog({
                       </ContractField>
                     </div>
                   ) : (
-                    <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                    <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:col-span-8">
                       <div className={contractUi.fieldCard}>
                         <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[color:var(--billing-text-muted)]">
                           Customer
@@ -1864,65 +1912,33 @@ export function ContractFormDialog({
                     </div>
                   )}
 
-                  <fieldset className="min-w-0 rounded-xl border border-[color:var(--billing-border)] bg-[color:var(--billing-surface-muted)]/60 p-4">
-                    <legend className="px-1 text-sm font-semibold text-[color:var(--billing-heading)]">
-                      INR + USD invoice
-                    </legend>
-                    <label className="mt-2 flex cursor-pointer items-start gap-3">
-                      <input
-                        type="checkbox"
-                        className="mt-1 h-4 w-4 shrink-0 accent-[color:var(--billing-primary)]"
-                        checked={inrUsdInvoiceEnabled}
-                        onChange={(event) => {
-                          const checked = event.target.checked;
-                          setInrUsdInvoiceEnabled(checked);
-                          if (!checked) setInrUsdInvoiceCategories([]);
-                        }}
+                  <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:col-span-7">
+                    <ContractField label="Price valid from" htmlFor="priceValidFrom">
+                      <ContractSystemDate
+                        id="priceValidFrom"
+                        value={form.priceValidFrom}
+                        onChange={(v) => setForm((f) => ({ ...f, priceValidFrom: v }))}
                       />
-                      <span>
-                        <span className="block text-sm font-semibold text-[color:var(--billing-heading)]">
-                          Generate the invoice in INR + USD
-                        </span>
-                        <span className="mt-0.5 block text-xs text-[color:var(--billing-text-muted)]">
-                          A USD invoice keeps its totals and also prints the ROE and the INR amount. An INR invoice keeps its totals and also prints the USD amount at the same ROE. Royalty, gross, GST, and the amount in words are printed in both currencies.
-                        </span>
-                      </span>
-                    </label>
-                    {inrUsdInvoiceEnabled ? (
-                      <div className="mt-3">
-                        <p className="text-xs font-semibold text-[color:var(--billing-heading)]">
-                          Apply this format to
-                        </p>
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {['BHS', 'ADS', 'RAF', 'MAAS', 'CUSTOM'].map((category) => {
-                            const selected = inrUsdInvoiceCategories.includes(category);
-                            return (
-                              <label
-                                key={category}
-                                className="inline-flex items-center gap-2 rounded-lg border border-[color:var(--billing-border)] bg-white px-3 py-1.5 text-sm"
-                              >
-                                <input
-                                  type="checkbox"
-                                  className="h-4 w-4 accent-[color:var(--billing-primary)]"
-                                  checked={selected}
-                                  onChange={() => {
-                                    setInrUsdInvoiceCategories((current) =>
-                                      selected
-                                        ? current.filter((item) => item !== category)
-                                        : [...current, category],
-                                    );
-                                  }}
-                                />
-                                {category === 'CUSTOM' ? 'Custom' : category}
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-                  </fieldset>
+                    </ContractField>
+                    <ContractField
+                      label="Price valid to"
+                      htmlFor="priceValidTo"
+                      error={validationErrors.priceValidTo || undefined}
+                    >
+                      <ContractSystemDate
+                        id="priceValidTo"
+                        value={form.priceValidTo}
+                        onChange={(v) => setForm((f) => ({ ...f, priceValidTo: v }))}
+                        minDate={
+                          form.priceValidFrom
+                            ? new Date(`${form.priceValidFrom}T00:00:00`)
+                            : undefined
+                        }
+                      />
+                    </ContractField>
+                  </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 lg:col-span-5 lg:self-end lg:pb-1">
                     <button
                       type="button"
                       className="rounded-md border border-[color:var(--billing-border)] bg-white px-3 py-1.5 text-sm font-semibold text-[color:var(--billing-heading)]"
@@ -2206,7 +2222,7 @@ export function ContractFormDialog({
                     </div>
                   ) : null}
 
-                  <fieldset className="min-w-0 rounded-xl border border-[color:var(--billing-border)] bg-[color:var(--billing-surface-muted)]/60 p-4">
+                  <fieldset className="min-w-0 rounded-xl border border-[color:var(--billing-border)] bg-[color:var(--billing-surface-muted)]/60 p-3 lg:col-span-7 lg:row-span-2">
                     <legend className="px-1 text-sm font-semibold text-[color:var(--billing-heading)]">
                       Concession pricing mode
                     </legend>
@@ -2226,7 +2242,6 @@ export function ContractFormDialog({
                           onChange={() => {
                             setBhsConcessionCoverage('comprehensive');
                             if (!adsRoyaltySeparate) setAdsConcessionCoverage('comprehensive');
-                            setExtendedRoyaltyEnabled(false);
                             setLoadedMixedCoverage(false);
                           }}
                           disabled={saving}
@@ -2366,7 +2381,65 @@ export function ContractFormDialog({
                     ) : null}
                   </fieldset>
 
-                  <fieldset className="min-w-0 rounded-xl border border-[color:var(--billing-border)] bg-[color:var(--billing-surface-muted)]/60 p-4">
+                  <fieldset className="min-w-0 rounded-xl border border-[color:var(--billing-border)] bg-[color:var(--billing-surface-muted)]/60 p-3 lg:col-span-5">
+                    <legend className="px-1 text-sm font-semibold text-[color:var(--billing-heading)]">
+                      INR + USD invoice
+                    </legend>
+                    <label className="mt-2 flex cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1 h-4 w-4 shrink-0 accent-[color:var(--billing-primary)]"
+                        checked={inrUsdInvoiceEnabled}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setInrUsdInvoiceEnabled(checked);
+                          if (!checked) setInrUsdInvoiceCategories([]);
+                        }}
+                      />
+                      <span>
+                        <span className="block text-sm font-semibold text-[color:var(--billing-heading)]">
+                          Generate the invoice in INR + USD
+                        </span>
+                        <span className="mt-0.5 block text-xs text-[color:var(--billing-text-muted)]">
+                          A USD invoice keeps its totals and also prints the ROE and the INR amount. An INR invoice keeps its totals and also prints the USD amount at the same ROE. Royalty, gross, GST, and the amount in words are printed in both currencies.
+                        </span>
+                      </span>
+                    </label>
+                    {inrUsdInvoiceEnabled ? (
+                      <div className="mt-3">
+                        <p className="text-xs font-semibold text-[color:var(--billing-heading)]">
+                          Apply this format to
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {['BHS', 'ADS', 'RAF', 'MAAS', 'CUSTOM'].map((category) => {
+                            const selected = inrUsdInvoiceCategories.includes(category);
+                            return (
+                              <label
+                                key={category}
+                                className="inline-flex items-center gap-2 rounded-lg border border-[color:var(--billing-border)] bg-white px-3 py-1.5 text-sm"
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4 accent-[color:var(--billing-primary)]"
+                                  checked={selected}
+                                  onChange={() => {
+                                    setInrUsdInvoiceCategories((current) =>
+                                      selected
+                                        ? current.filter((item) => item !== category)
+                                        : [...current, category],
+                                    );
+                                  }}
+                                />
+                                {category === 'CUSTOM' ? 'Custom' : category}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </fieldset>
+
+                  <fieldset className="min-w-0 rounded-xl border border-[color:var(--billing-border)] bg-[color:var(--billing-surface-muted)]/60 p-3 lg:col-span-5 lg:col-start-8">
                     <legend className="flex w-full items-center justify-between gap-3 px-1">
                       <span className="text-sm font-semibold text-[color:var(--billing-heading)]">
                         Fortnight / split billing
@@ -2596,36 +2669,6 @@ export function ContractFormDialog({
                     </div>
                   </fieldset>
 
-                  <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                    <ContractField label="Price valid from" htmlFor="priceValidFrom">
-                      <ContractSystemDate
-                        id="priceValidFrom"
-                        value={form.priceValidFrom}
-                        onChange={(v) => setForm((f) => ({ ...f, priceValidFrom: v }))}
-                      />
-                    </ContractField>
-                    <ContractField
-                      label="Price valid to"
-                      htmlFor="priceValidTo"
-                      error={validationErrors.priceValidTo || undefined}
-                    >
-                      <ContractSystemDate
-                        id="priceValidTo"
-                        value={form.priceValidTo}
-                        onChange={(v) => setForm((f) => ({ ...f, priceValidTo: v }))}
-                        minDate={
-                          form.priceValidFrom
-                            ? new Date(`${form.priceValidFrom}T00:00:00`)
-                            : undefined
-                        }
-                      />
-                    </ContractField>
-                  </div>
-
-                  <p className="text-sm text-[color:var(--billing-text-muted)]">
-                    Flights in this date range use this contract and its ADS lines. No extra
-                    Active / ADS switch.
-                  </p>
                 </div>
                 </ContractSection>
               </TabsContent>
@@ -2633,58 +2676,66 @@ export function ContractFormDialog({
               <TabsContent value="aircraft" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
                 <ContractSection
                   title="Aircraft coverage"
-                  description="Pick types this agreement prices. The same list is applied to every ADS equipment rule on Clauses."
+                  description="Pick types this agreement prices. The same list is applied to every ADS equipment rule on ADS and Clauses."
                 >
-                  <ContractField label="Aircraft types" htmlFor="aircraftTypes">
-                    <ContractAircraftTypePicker
-                      options={availableAircraftTypes}
-                      advanceCatalog={advanceAircraftCatalog}
-                      loadingAdvanceCatalog={loadingAdvanceCatalog}
-                      onReloadAdvanceCatalog={() => void loadAdvanceAircraftCatalog()}
-                      selected={selectedAircraftTypes}
-                      onChange={applyAircraftToEquipmentRules}
-                      loading={loadingAircraftTypes}
-                      disabled={saving}
-                      customerCode={form.customerCode}
-                      validFrom={form.priceValidFrom}
-                      validTo={form.priceValidTo}
-                    />
-                  </ContractField>
+                  <ContractAircraftTypePicker
+                    options={availableAircraftTypes}
+                    advanceCatalog={advanceAircraftCatalog}
+                    loadingAdvanceCatalog={loadingAdvanceCatalog}
+                    onReloadAdvanceCatalog={() => void loadAdvanceAircraftCatalog()}
+                    selected={selectedAircraftTypes}
+                    onChange={applyAircraftToEquipmentRules}
+                    loading={loadingAircraftTypes}
+                    disabled={saving}
+                    customerCode={form.customerCode}
+                    validFrom={form.priceValidFrom}
+                    validTo={form.priceValidTo}
+                    panelHeightClassName={
+                      presentation === 'page'
+                        ? 'lg:h-[calc(100dvh-19.5rem)] lg:min-h-[18rem]'
+                        : 'lg:h-[26rem]'
+                    }
+                  />
                 </ContractSection>
               </TabsContent>
 
               <TabsContent value="sgha" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
                 <ContractSection
-                  title="Comprehensive volume rates"
-                  description="Optional. Use this when the BHS package rate changes with how many flights the airline operates in the month. Leave it empty to keep the saved price-card rate."
-                  collapsible
-                  open={showVolumeRates}
-                  onOpenChange={setShowVolumeRates}
-                >
-                  <ContractBhsVolumeEditor
-                    schedules={bhsVolumeSchedules}
-                    onChange={setBhsVolumeSchedules}
-                    error={validationErrors.bhsVolumeSchedules || undefined}
-                  />
-                </ContractSection>
-                <div className="h-4" />
-                <ContractSection
-                  title="Additional SGHA terms"
-                  description="Open a term to enter its percent. Closing it keeps the number already entered."
-                  collapsible
-                  open={showAdditionalTerms}
-                  onOpenChange={setShowAdditionalTerms}
-                >
-                  <div className="mb-3 flex justify-end">
+                  title="SGHA Terms"
+                  description="Open a term to enter its values. Closing it keeps what is already entered."
+                  actions={
                     <button
                       type="button"
                       onClick={resetFlightConcessions}
-                      className={contractUi.btnGhost}
+                      title="Clears every percentage, delay step and cancellation window. Volume rates are not changed."
+                      className="rounded-lg border border-white/40 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F1FF5E]/60"
                     >
-                      Reset all
+                      Reset percentages
                     </button>
-                  </div>
+                  }
+                  bodyClassName={cn(
+                    contractUi.scrollHidden,
+                    presentation === 'page'
+                      ? 'max-h-[calc(100dvh-17rem)] min-h-[14rem]'
+                      : 'max-h-[30rem]',
+                  )}
+                >
                   <div className="grid gap-3">
+                    <SghaDisclosure
+                      open={showVolumeRates}
+                      onToggle={() => setShowVolumeRates((open) => !open)}
+                      title="Comprehensive rates based on volume"
+                      description="Optional. Use this when the BHS package rate changes with how many flights the airline operates in the month. Leave it empty to keep the saved price-card rate."
+                    >
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                        <ContractBhsVolumeEditor
+                          schedules={bhsVolumeSchedules}
+                          onChange={setBhsVolumeSchedules}
+                          error={validationErrors.bhsVolumeSchedules || undefined}
+                        />
+                      </div>
+                    </SghaDisclosure>
+
                     <SghaDisclosure
                       open={showDivertedConcessions}
                       onToggle={() => setShowDivertedConcessions((open) => !open)}
@@ -2740,6 +2791,27 @@ export function ContractFormDialog({
                             aria-invalid={Boolean(validationErrors.returnToRamp)}
                           />
                         </ContractField>
+                        <ContractField
+                          label="With change of load (%)"
+                          htmlFor="returnToRampChangeOfLoadPercent"
+                          hint="Optional. Used instead when the flight report's type of handling says the load changed."
+                        >
+                          <ContractInput
+                            id="returnToRampChangeOfLoadPercent"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={chargeTiers.returnToRampChangeOfLoadPercent}
+                            onChange={(e) =>
+                              setChargeTiers((prev) => ({
+                                ...prev,
+                                returnToRampChangeOfLoadPercent: e.target.value,
+                              }))
+                            }
+                            placeholder="Optional"
+                          />
+                        </ContractField>
                       </div>
                     </SghaDisclosure>
 
@@ -2777,7 +2849,11 @@ export function ContractFormDialog({
                       open={showCancellationWindow}
                       onToggle={() => setShowCancellationWindow((open) => !open)}
                       title="Cancellation within hours"
-                      description="Percentage charged when cancelled inside the window."
+                      description={
+                        chargeTiers.cancellationWindows.length > 0
+                          ? `${chargeTiers.cancellationWindows.length} window${chargeTiers.cancellationWindows.length === 1 ? '' : 's'} by hours of notice.`
+                          : 'Percentage charged when cancelled inside the window. Can also have more than one window.'
+                      }
                     >
                       <div className={cn(contractUi.nestedCard, 'grid gap-4 sm:grid-cols-2')}>
                         <ContractField
@@ -2822,6 +2898,19 @@ export function ContractFormDialog({
                             aria-invalid={Boolean(validationErrors.cancellationWithinHours)}
                           />
                         </ContractField>
+                        <ContractChargeTierRows
+                          idPrefix="cancellation-window"
+                          title="More than one window"
+                          hint="Use this when the percent depends on how late the airline cancelled. When rows are entered here they are used instead of the single window above. The tightest window the notice falls in applies."
+                          hoursLead="Cancelled within"
+                          hoursTail="hours of schedule, charge"
+                          addLabel="Add window"
+                          rows={chargeTiers.cancellationWindows}
+                          onChange={(rows) =>
+                            setChargeTiers((prev) => ({ ...prev, cancellationWindows: rows }))
+                          }
+                          disabled={saving}
+                        />
                       </div>
                     </SghaDisclosure>
 
@@ -2849,6 +2938,27 @@ export function ContractFormDialog({
                             }
                             placeholder="Optional"
                             aria-invalid={Boolean(validationErrors.technicalHandlingChargesPercent)}
+                          />
+                        </ContractField>
+                        <ContractField
+                          label="With change of load (%)"
+                          htmlFor="technicalChangeOfLoadPercent"
+                          hint="Optional. Used instead when the flight report's type of handling says the load changed."
+                        >
+                          <ContractInput
+                            id="technicalChangeOfLoadPercent"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={chargeTiers.technicalChangeOfLoadPercent}
+                            onChange={(e) =>
+                              setChargeTiers((prev) => ({
+                                ...prev,
+                                technicalChangeOfLoadPercent: e.target.value,
+                              }))
+                            }
+                            placeholder="Optional"
                           />
                         </ContractField>
                       </div>
@@ -3120,17 +3230,58 @@ export function ContractFormDialog({
                         </ContractField>
                       </div>
                     </SghaDisclosure>
-                  </div>
-                </ContractSection>
-                <div className="h-4" />
-                <ContractSection
-                  title="Split turnaround at Delhi"
-                  description="International arrival and domestic departure is this percent over the domestic comprehensive rate. Domestic arrival and international departure is this percent over the international comprehensive rate."
-                  collapsible
-                  open={showSplitTurnaround}
-                  onOpenChange={setShowSplitTurnaround}
-                >
-                  <div className="grid gap-4 sm:grid-cols-2">
+
+                    <SghaDisclosure
+                      open={showDelayCharges}
+                      onToggle={() => setShowDelayCharges((open) => !open)}
+                      title="Delay additional"
+                      description={
+                        chargeTiers.delaySteps.length > 0
+                          ? `Charged in ${chargeTiers.delaySteps.length} step${chargeTiers.delaySteps.length === 1 ? '' : 's'} by hours of delay.`
+                          : 'Added on top of the handling rate when the flight arrives or departs more than six hours past its schedule. Can also be charged in steps.'
+                      }
+                    >
+                      <div className={cn(contractUi.nestedCard, 'grid gap-4 sm:grid-cols-2')}>
+                        <ContractField
+                          label="Delay additional (%)"
+                          htmlFor="delayChargesPercent"
+                          error={validationErrors.delayChargesPercent || undefined}
+                        >
+                          <ContractInput
+                            id="delayChargesPercent"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={flightConcessions.delayChargesPercent}
+                            onChange={(e) => setFlightConcessionField('delayChargesPercent', e.target.value)}
+                            placeholder="Optional"
+                            aria-invalid={Boolean(validationErrors.delayChargesPercent)}
+                          />
+                        </ContractField>
+                        <ContractChargeTierRows
+                          idPrefix="delay-step"
+                          title="Delay charged in steps"
+                          hint="Use this when the percent rises with the hours of delay. When rows are entered here they are used instead of the single six-hour percent above. The highest step the delay has passed applies."
+                          hoursLead="More than"
+                          hoursTail="hours late, add"
+                          addLabel="Add step"
+                          rows={chargeTiers.delaySteps}
+                          onChange={(rows) =>
+                            setChargeTiers((prev) => ({ ...prev, delaySteps: rows }))
+                          }
+                          disabled={saving}
+                        />
+                      </div>
+                    </SghaDisclosure>
+
+                    <SghaDisclosure
+                      open={showSplitTurnaround}
+                      onToggle={() => setShowSplitTurnaround((open) => !open)}
+                      title="Split turnaround percentages"
+                      description="International arrival and domestic departure is this percent over the domestic comprehensive rate. Domestic arrival and international departure is this percent over the international comprehensive rate."
+                    >
+                  <div className={cn(contractUi.nestedCard, 'grid gap-4 sm:grid-cols-2')}>
                     <ContractField
                       label="Int arrival / Dom departure (%)"
                       htmlFor="splitIntArrivalDomDeparturePercent"
@@ -3182,12 +3333,20 @@ export function ContractFormDialog({
                       />
                     </ContractField>
                   </div>
+                    </SghaDisclosure>
+                  </div>
                 </ContractSection>
               </TabsContent>
 
               <TabsContent value="clauses" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
                 <div className="grid min-w-0 gap-4">
-                  <ContractSection title="ADS equipment rules">
+                  <ContractSection
+                    title="ADS equipment rules"
+                    description={`${adsEquipmentRules.length} equipment rule${adsEquipmentRules.length === 1 ? '' : 's'} · BME equipment is ${billBmeEquipment ? 'billed' : 'not billed'} on ADS. Open to view or edit.`}
+                    collapsible
+                    open={showAdsRules}
+                    onOpenChange={setShowAdsRules}
+                  >
                     <ContractAdsEquipmentRulesEditor
                       rules={adsEquipmentRules}
                       onChange={setAdsEquipmentRules}
@@ -3202,29 +3361,44 @@ export function ContractFormDialog({
                       roeHint=""
                       disabled={saving}
                     />
-                  </ContractSection>
-
-                  <ContractSection
-                    title="BME equipment"
-                    description="BME lines stay on the flight. They are left out of ADS invoices unless this is turned on."
-                  >
-                    <ContractToggleCard
-                      checked={billBmeEquipment}
-                      disabled={saving}
-                      onChange={setBillBmeEquipment}
-                      title="Bill BME equipment on ADS"
-                      description="Covers Ground Power Unit (BME), Air Conditioner Unit (BME), and Water Cart (BME). Off by default."
-                    />
+                    <div className="mt-4 border-t border-slate-200 pt-4">
+                      <p className="mb-2 text-xs font-medium text-slate-500">
+                        BME lines stay on the flight. They are left out of ADS invoices unless this is turned on.
+                      </p>
+                      <ContractToggleCard
+                        checked={billBmeEquipment}
+                        disabled={saving}
+                        onChange={setBillBmeEquipment}
+                        title="Bill BME equipment on ADS"
+                        description="Covers Ground Power Unit (BME), Air Conditioner Unit (BME), and Water Cart (BME). Off by default."
+                      />
+                      <div className="mt-3">
+                        <ContractToggleCard
+                          checked={chargeUnlistedAdsAtTariff}
+                          disabled={saving}
+                          onChange={setChargeUnlistedAdsAtTariff}
+                          title="Charge equipment not in this table at the station tariff"
+                          description="Off by default: equipment used on a flight and not listed above is free. Turn it on to charge it at the adhoc rate saved for this station, when a rate with exactly that name exists. Equipment with no such rate stays free."
+                        />
+                      </div>
+                    </div>
                   </ContractSection>
 
                   <ContractSection
                     title="Contract clauses"
                     description="Each clause can carry a percent, an amount, and the dates it applies. Annual rate increase uses those figures on the annex price."
+                    bodyClassName={cn(
+                      contractUi.scrollHidden,
+                      presentation === 'page'
+                        ? 'max-h-[calc(100dvh-22rem)] min-h-[16rem]'
+                        : 'max-h-[30rem]',
+                    )}
                   >
                     <ContractClausesEditor
                       clauses={clauses}
                       onChange={setClauses}
                       disabled={saving}
+                      onOpenSghaTab={() => setActiveTab('sgha')}
                     />
                   </ContractSection>
                 </div>

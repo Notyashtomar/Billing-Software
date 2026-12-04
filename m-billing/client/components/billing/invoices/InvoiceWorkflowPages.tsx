@@ -1029,10 +1029,8 @@ export function InvoiceDraftsPage({ api }: Props) {
         setActionMsg(`Could not download PDFs for ${month.label} — missing draft ids.`);
         return;
       }
-      const category = (selectedCategory ?? 'invoices').toLowerCase();
-      const stationFile = (station || 'station').trim().toLowerCase();
-      const monthAbbr = monthAbbrevFromKey(month.key);
-      const fileName = `${stationFile}-${category}-${monthAbbr}.pdf`;
+      const category = selectedCategory ?? 'invoices';
+      const fileName = combinedInvoicePdfFileName(sorted, category, month.key, station);
       await api.downloadCombinedInvoicePdfs(ids, fileName);
       const airlineCount = new Set(
         sorted.map((inv) => String(inv.customerCode ?? '').trim().toUpperCase() || 'UNKNOWN'),
@@ -2284,27 +2282,71 @@ function draftPeriodYearMonth(invoice: BillingInvoiceHeader): string {
   return 'unknown';
 }
 
-const MONTH_ABBREV = [
-  'jan',
-  'feb',
-  'mar',
-  'apr',
-  'may',
-  'jun',
-  'jul',
-  'aug',
-  'sept',
-  'oct',
-  'nov',
-  'dec',
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ] as const;
 
-/** `2026-09` → `sept`. Unknown periods fall back to the raw key. */
-function monthAbbrevFromKey(yearMonth: string): string {
+function camelCaseFileStem(parts: Array<unknown>): string {
+  const words = parts
+    .flatMap((part) =>
+      String(part ?? '')
+        .replace(/[^A-Za-z0-9]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean),
+    )
+    .map((word) => word.toLowerCase());
+  if (words.length === 0) return 'invoices';
+  return words
+    .map((word, index) => (index === 0 ? word : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join('');
+}
+
+/**
+ * Combined month download. One airline keeps the same name as a single invoice.
+ * Several airlines share one file, so the airline is left off.
+ */
+const STATION_FILE_NAMES: Record<string, string> = {
+  MAA: 'Chennai',
+  HYD: 'Hyderabad',
+  BLR: 'Bengaluru',
+  DEL: 'Delhi',
+  BOM: 'Mumbai',
+  CCU: 'Kolkata',
+  IXC: 'Chandigarh',
+};
+
+function combinedInvoicePdfFileName(
+  invoices: BillingInvoiceHeader[],
+  category: string,
+  yearMonth: string,
+  stationCode: string,
+): string {
   const match = /^(\d{4})-(\d{2})$/.exec(yearMonth);
-  if (!match) return yearMonth.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'period';
-  const index = Number(match[2]) - 1;
-  return MONTH_ABBREV[index] ?? yearMonth;
+  const month = match ? MONTH_NAMES[Number(match[2]) - 1] : '';
+  const year = match?.[1] ?? '';
+  const stationKey = stationCode.trim().toUpperCase();
+  const station = STATION_FILE_NAMES[stationKey] ?? stationCode.trim();
+  const airlines = [
+    ...new Set(
+      invoices
+        .map((row) => String(row.customerName ?? '').trim() || String(row.customerCode ?? '').trim())
+        .filter(Boolean),
+    ),
+  ];
+  const airline = airlines.length === 1 ? airlines[0] : '';
+  return `${camelCaseFileStem([station, airline, category, month, year])}.pdf`;
 }
 
 function formatDraftMonthLabel(yearMonth: string): string {

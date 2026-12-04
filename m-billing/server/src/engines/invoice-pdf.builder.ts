@@ -1278,7 +1278,14 @@ function renderLineItemsTable(doc: PDFKit.PDFDocument, input: InvoicePdfInput, s
       if (!cells[i]) continue;
       rowH = Math.max(
         rowH,
-        measureCellHeight(doc, cells[i], cols[i].w, { size: 7, align: cols[i].align ?? 'left' }, 0, 2),
+        measureCellHeight(
+          doc,
+          cells[i],
+          cols[i].w,
+          { size: 7, align: cols[i].align ?? 'left' },
+          0,
+          CELL_PAD,
+        ),
       );
     }
     if (bodyY + rowH > FLOW_BOTTOM_Y) {

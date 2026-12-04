@@ -470,6 +470,41 @@ export class BillingContract {
     splitDomArrivalIntDeparturePercent?: number;
   };
 
+  /**
+   * Terms that come in steps: delay charge by hours of delay, cancellation
+   * charge by hours of notice, and a second percent for a technical landing or
+   * return to ramp with a change of load. Empty on most contracts.
+   */
+  @Prop({
+    type: {
+      delaySteps: {
+        type: [{ afterHours: { type: Number }, percent: { type: Number }, _id: false }],
+        default: undefined,
+      },
+      cancellationWindows: {
+        type: [{ withinHours: { type: Number }, percent: { type: Number }, _id: false }],
+        default: undefined,
+      },
+      technicalChangeOfLoadPercent: { type: Number },
+      returnToRampChangeOfLoadPercent: { type: Number },
+    },
+    _id: false,
+    required: false,
+  })
+  chargeTiers?: {
+    delaySteps?: Array<{ afterHours: number; percent: number }>;
+    cancellationWindows?: Array<{ withinHours: number; percent: number }>;
+    technicalChangeOfLoadPercent?: number;
+    returnToRampChangeOfLoadPercent?: number;
+  };
+
+  /**
+   * Equipment used on a flight and not named in the ADS rules is charged at the
+   * station adhoc tariff. Off by default: unlisted equipment stays free.
+   */
+  @Prop({ default: false })
+  chargeUnlistedAdsAtTariff?: boolean;
+
   /** Split monthly billing into multiple date-window invoices for this contract. */
   @Prop({ default: false })
   fortnightBillingEnabled?: boolean;

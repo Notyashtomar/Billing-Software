@@ -80,7 +80,7 @@ import {
   isBmeAdsEquipmentLabel,
   resolveAdsPricingFromContractRule,
 } from '../../shared/ads-equipment-inclusion.util';
-import { lookupRafAdhocRate } from '../../shared/raf-adhoc-lookup';
+import { lookupExactAdhocRate, lookupRafAdhocRate } from '../../shared/raf-adhoc-lookup';
 import { serviceCodeContainsParticular } from '../../utils/rate-card-service-match.util';
 import { classifyFlightScenarioForPreparation } from '../../utils/invoice-concession.util';
 
@@ -240,7 +240,8 @@ export class BillingSourceEnrichmentService {
           input.sourceType !== 'scheduled_flight',
       );
 
-    const needsRafAdhoc = inputs.some((input) => input.sourceType === 'raf');
+    // ADS reads the station tariff too: a contract may charge unlisted equipment at it.
+    const needsRafAdhoc = needsAds || inputs.some((input) => input.sourceType === 'raf');
 
     const stationCode = String(ctx.stationCode ?? '').trim().toUpperCase();
     const [customers, contracts, rateCards, bhsEntries, rafAdhoc, aircraftMaster] = await Promise.all([
@@ -985,9 +986,7 @@ export class BillingSourceEnrichmentService {
           input.operationalData.equipmentName,
           input.operationalData.equipment,
           input.serviceCode,
-        ) &&
-        !contractBillsBmeEquipment(rulesContract) &&
-        input.operationalData.billSoleGpuBme !== true;
+        ) && !contractBillsBmeEquipment(rulesContract);
       const adsContractEnabled = Boolean(
         rulesContract &&
           ((rulesContract as { adsEquipmentRules?: unknown[] }).adsEquipmentRules?.length ??
@@ -1050,7 +1049,41 @@ export class BillingSourceEnrichmentService {
           }
         }
 
-        if (!rulePricing.matched) {
+        // Contract opted in: equipment it does not list is charged at the
+        // station tariff, when a rate with exactly that name is saved.
+        const tariffHit =
+          !rulePricing.matched &&
+          (rulesContract as { chargeUnlistedAdsAtTariff?: boolean }).chargeUnlistedAdsAtTariff === true
+            ? lookupExactAdhocRate(
+                [
+                  particular,
+                  String(input.operationalData.equipment_name ?? ''),
+                  String(input.operationalData.equipmentName ?? ''),
+                ],
+                cache.rafAdhoc,
+                {
+                  stationCode: cache.stationCode,
+                  billingDate,
+                  domestic: billingCurrency !== 'USD',
+                },
+              )
+            : null;
+
+        if (tariffHit) {
+          unitPrice = tariffHit.unitPrice;
+          pricingBasis = 'adhoc';
+          fullyPackageIncluded = false;
+          freeAllowance = 0;
+          adsUom = tariffHit.uom || adsUom;
+          usedUnits = this.resolveAdsUsedUnits(input.operationalData, null, adsUom);
+          rateOrigin = {
+            listedPrice: tariffHit.unitPrice,
+            priceAfterAnnual: tariffHit.unitPrice,
+            aircraftType: aircraftType || undefined,
+            pricingBasis: 'adhoc',
+            tariffLabel: tariffHit.label,
+          };
+        } else if (!rulePricing.matched) {
           // Used on flight but not on contract ADS list — free / BHS package.
           unitPrice = 0;
           pricingBasis = 'package_inclusive';

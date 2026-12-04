@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { BillingInvoicesService } from '../services/billing-invoices.service';
 import {
   CurrentBillingActor,
@@ -122,6 +123,45 @@ export class BillingInvoicesController {
     @CurrentBillingActor() actor: { userId: string; userName: string },
   ) {
     return this.invoicesService.verifyGst(station, id, actor).then((data) => successResponse(data));
+  }
+
+  /**
+   * Sends the browser to a URL that ends with the invoice file name.
+   * Chrome's PDF viewer uses that name when the preview is saved.
+   */
+  @Get(':id/pdf/file')
+  @SkipTimeout()
+  async pdfFileRedirect(
+    @CurrentBillingStation() station: StationScopeContext,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    const fileName = await this.invoicesService.pdfDownloadName(station, id);
+    res.redirect(302, `file/${encodeURIComponent(fileName)}`);
+  }
+
+  /** Raw PDF for the viewer. The filename is the one Chrome uses on Save. */
+  @Get(':id/pdf/file/:fileName')
+  @SkipTimeout()
+  async pdfFile(
+    @CurrentBillingStation() station: StationScopeContext,
+    @Param('id') id: string,
+    @CurrentBillingActor() actor: { userId: string; userName: string },
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.invoicesService.getPdf(station, id, actor);
+    const fileName = String(file.fileName || 'invoice.pdf').replace(/[\r\n"]/g, '') || 'invoice.pdf';
+    const bytes =
+      file.encoding === 'base64'
+        ? Buffer.from(file.body, 'base64')
+        : Buffer.from(file.body, 'utf8');
+    res.setHeader('Content-Type', file.contentType || 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    );
+    res.setHeader('Content-Length', String(bytes.length));
+    return new StreamableFile(Uint8Array.from(bytes));
   }
 
   @Get(':id/pdf')

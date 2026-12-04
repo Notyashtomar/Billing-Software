@@ -136,6 +136,194 @@ export type AircraftMasterRecord = {
 
 export type AircraftMasterWrite = Omit<AircraftMasterRecord, '_id'>;
 
+/** Dated price revision for one airline's BHS price cards. */
+export type PriceRevisionRequest = {
+  customerCode: string;
+  /** YYYY-MM-DD. First day the new prices apply. */
+  effectiveDate: string;
+  percent?: number;
+  overrides?: Array<{ id: string; price: number }>;
+  excludeIds?: string[];
+};
+
+export type PriceRevisionRow = {
+  id: string;
+  aircraftType: string;
+  category: string;
+  flightOperation: string;
+  currencyCode: string;
+  validFrom: string;
+  validTo: string;
+  currentPrice: number | null;
+  newPrice: number | null;
+  action: 'split' | 'reprice' | 'skip';
+  reason: string;
+  /** Priced and in force on the effective date, so it can be revised. */
+  eligible: boolean;
+};
+
+export type PriceRevisionResult = {
+  customerCode: string;
+  effectiveDate: string;
+  rows: PriceRevisionRow[];
+  summary: { total: number; split: number; repriced: number; skipped: number };
+  annualClause?: { contractNumber: string; percent: number; validFrom: string } | null;
+};
+
+/** ADS usage priced at zero, grouped by airline and equipment. */
+export type AdsUnbilledRow = {
+  customerCode: string;
+  particular: string;
+  serviceCode: string;
+  uom: string;
+  lines: number;
+  units: number;
+  flights: number;
+  status: 'not_on_contract' | 'on_contract_free';
+  contractId: string | null;
+  contractNumber: string | null;
+  matchedRule: string | null;
+  /** Station tariff rate with exactly this name. Null when there is none. */
+  tariffPriceINR: number | null;
+  tariffPriceUSD: number | null;
+  tariffUom: string | null;
+  /** The contract charges unlisted equipment at the station tariff. */
+  contractChargesUnlisted: boolean;
+};
+
+/** A monthly fixed charge, or a cost paid for the airline and billed once. */
+export type OtherCharge = {
+  _id: string;
+  stationCode: string;
+  customerCode: string;
+  customerName: string;
+  /** Currency the airline is billed in. */
+  currencyCode: 'INR' | 'USD';
+  customerFound: boolean;
+  kind: 'recurring' | 'disbursement';
+  description: string;
+  amount: number;
+  quantity: number;
+  unit: string;
+  markupPercent: number;
+  validFrom: string;
+  validTo?: string;
+  reference?: string;
+  active: boolean;
+  billedMonths: string[];
+  /** What one month's bill for this charge comes to. */
+  billedAmount: number;
+  dueInMonth: boolean;
+};
+
+export type OtherChargeInput = {
+  customerCode: string;
+  kind: 'recurring' | 'disbursement';
+  description: string;
+  amount: number;
+  quantity?: number;
+  unit?: string;
+  markupPercent?: number;
+  validFrom: string;
+  validTo?: string;
+  reference?: string;
+  active?: boolean;
+};
+
+export type OtherChargeList = {
+  month: string | null;
+  items: OtherCharge[];
+  total: number;
+  summary: { dueCount: number; dueAirlines: number; dueINR: number; dueUSD: number };
+};
+
+export type OtherChargeGenerateResult = {
+  month: string;
+  billed: Array<{ customerCode: string; charges: number; amount: number; draftIds: string[] }>;
+  failed: Array<{ customerCode: string; message: string }>;
+};
+
+/** One issued invoice with what was received and what is still owed. */
+export type ReceivableRow = {
+  invoiceId: string;
+  invoiceNumber: string;
+  customerCode: string;
+  customerName: string;
+  category: string;
+  invoiceDate: string;
+  dueDate: string | null;
+  dueDateAssumed: boolean;
+  currency: 'INR' | 'USD';
+  total: number;
+  payments: number;
+  received: number;
+  tds: number;
+  outstanding: number;
+  overpaid: number;
+  daysOverdue: number;
+  interest: number;
+  status: 'paid' | 'part_paid' | 'unpaid';
+};
+
+export type ReceivablesResult = {
+  from: string;
+  to: string;
+  asOf: string;
+  interestPercent: number;
+  creditDays: number;
+  rows: ReceivableRow[];
+  truncated: boolean;
+  summary: {
+    invoices: number;
+    overdue: number;
+    billedINR: number;
+    billedUSD: number;
+    outstandingINR: number;
+    outstandingUSD: number;
+    interestINR: number;
+    interestUSD: number;
+  };
+};
+
+export type InvoicePayment = {
+  _id: string;
+  invoiceId: string;
+  invoiceNumber?: string;
+  customerCode: string;
+  paidOn: string;
+  amount: number;
+  tdsAmount: number;
+  mode: 'bank_transfer' | 'cheque' | 'cash' | 'adjustment' | 'other';
+  reference?: string;
+  note?: string;
+  recordedByName?: string;
+};
+
+export type InvoicePaymentInput = {
+  invoiceId: string;
+  paidOn: string;
+  amount: number;
+  tdsAmount?: number;
+  mode?: InvoicePayment['mode'];
+  reference?: string;
+  note?: string;
+};
+
+export type AdsUnbilledResult = {
+  from: string;
+  to: string;
+  rows: AdsUnbilledRow[];
+  truncated: boolean;
+  summary: {
+    lines: number;
+    notOnContractLines: number;
+    notOnContractItems: number;
+    /** Unlisted items that have a station tariff rate with the same name. */
+    withTariffRate: number;
+    airlines: number;
+  };
+};
+
 /** AERA ground-handling tariff order (ceiling rates) stored for a station. */
 export type AeraTariffOrder = {
   _id: string;
@@ -455,6 +643,128 @@ export function createBillingApi({ getApiBase, fetch }: BillingApiConfig) {
     }, 1500);
   };
 
+  /**
+   * Preview a same-origin PDF URL. The viewer Save dialog uses the name on that
+   * URL (and Content-Disposition), not a blob id.
+   */
+  const openPdfAtUrl = (url: string) => {
+    const preview = window.open('', '_blank');
+    if (!preview) {
+      throw new Error('Pop-up blocked — allow pop-ups to view the PDF.');
+    }
+    const urlHtml = escapeHtml(url);
+    const urlJson = JSON.stringify(url);
+    preview.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Invoice PDF</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      background: #111827;
+      color: #f9fafb;
+    }
+    header {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: #0f172a;
+      border-bottom: 1px solid #334155;
+    }
+    h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 8px;
+      background: #059669;
+      color: #fff;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover { background: #047857; }
+    iframe {
+      flex: 1;
+      width: 100%;
+      border: 0;
+      background: #525659;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="pdf-title">Invoice PDF</h1>
+    <button type="button" id="download-btn">Download PDF</button>
+  </header>
+  <iframe id="pdf-frame" title="Invoice PDF" src="${urlHtml}"></iframe>
+  <script>
+    var pdfUrl = ${urlJson};
+    function nameFromDisposition(header) {
+      var value = header || '';
+      var star = value.indexOf("filename*=UTF-8''");
+      if (star >= 0) {
+        var encoded = value.slice(star + 17).split(';')[0].trim();
+        try { return decodeURIComponent(encoded); } catch (e) {}
+      }
+      var quoted = value.match(/filename="([^"]+)"/);
+      return quoted ? quoted[1] : 'invoice.pdf';
+    }
+    function showName(name) {
+      if (!name || name === 'file') return;
+      document.title = name;
+      var title = document.getElementById('pdf-title');
+      if (title) title.textContent = name;
+    }
+    document.getElementById('pdf-frame').addEventListener('load', function () {
+      try {
+        var path = this.contentWindow.location.pathname || '';
+        showName(decodeURIComponent(path.split('/').pop() || ''));
+      } catch (e) {}
+    });
+    document.getElementById('download-btn').addEventListener('click', function () {
+      fetch(pdfUrl, { credentials: 'include' }).then(function (res) {
+        if (!res.ok) throw new Error('Could not download the invoice PDF.');
+        var name = nameFromDisposition(res.headers.get('content-disposition'));
+        return res.blob().then(function (blob) {
+          var file = new File([blob], name, { type: blob.type || 'application/pdf' });
+          var objectUrl = URL.createObjectURL(file);
+          var a = document.createElement('a');
+          a.href = objectUrl;
+          a.download = name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        });
+      }).catch(function (err) {
+        alert(err && err.message ? err.message : 'Could not download the invoice PDF.');
+      });
+    });
+  </script>
+</body>
+</html>`);
+    preview.document.close();
+  };
+
   return {
     getDashboard: () =>
       request('/billing/dashboard').then((r) => parseJson<{ data: unknown }>(r)),
@@ -731,6 +1041,18 @@ export function createBillingApi({ getApiBase, fetch }: BillingApiConfig) {
     getContract: (id: string) =>
       request(`/billing/contracts/${encodeURIComponent(id)}`).then((r) => parseJson(r)),
 
+    getContractSignedPdf: async (id: string) => {
+      const res = await request(
+        `/billing/contracts/${encodeURIComponent(id)}/signed-pdf`,
+        { timeoutMs: 120000 },
+      );
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || `Could not open the signed contract PDF (${res.status})`);
+      }
+      return res.blob();
+    },
+
     createContract: (body: Record<string, unknown>) =>
       request('/billing/contracts', {
         method: 'POST',
@@ -828,6 +1150,102 @@ export function createBillingApi({ getApiBase, fetch }: BillingApiConfig) {
       request(`/billing/price-card-airlines/${id}`, { method: 'DELETE' }).then((r) =>
         parseJson(r),
       ),
+
+    previewPriceRevision: (body: PriceRevisionRequest) =>
+      request('/billing/price-card-airlines/revision/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => parseJson<{ data: PriceRevisionResult }>(r)),
+
+    applyPriceRevision: (body: PriceRevisionRequest) =>
+      request('/billing/price-card-airlines/revision/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => parseJson<{ data: PriceRevisionResult }>(r)),
+
+    listAdsUnbilled: (params: { from: string; to: string; customerCode?: string }) => {
+      const qs = new URLSearchParams({ from: params.from, to: params.to });
+      if (params.customerCode?.trim()) qs.set('customerCode', params.customerCode.trim().toUpperCase());
+      return request(`/billing/ads-unbilled?${qs.toString()}`).then((r) =>
+        parseJson<{ data: AdsUnbilledResult }>(r),
+      );
+    },
+
+    listOtherCharges: (params?: { month?: string; customerCode?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.month) qs.set('month', params.month);
+      if (params?.customerCode?.trim()) qs.set('customerCode', params.customerCode.trim().toUpperCase());
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return request(`/billing/other-charges${suffix}`).then((r) =>
+        parseJson<{ data: OtherChargeList }>(r),
+      );
+    },
+
+    createOtherCharge: (body: OtherChargeInput) =>
+      request('/billing/other-charges', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => parseJson<{ data: OtherCharge }>(r)),
+
+    updateOtherCharge: (id: string, body: Partial<Omit<OtherChargeInput, 'customerCode' | 'kind'>>) =>
+      request(`/billing/other-charges/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => parseJson<{ data: OtherCharge }>(r)),
+
+    deleteOtherCharge: (id: string) =>
+      request(`/billing/other-charges/${id}`, { method: 'DELETE' }).then((r) => parseJson(r)),
+
+    markOtherChargeNotBilled: (id: string, month: string) =>
+      request(`/billing/other-charges/${id}/mark-not-billed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month }),
+      }).then((r) => parseJson<{ data: OtherCharge }>(r)),
+
+    generateOtherCharges: (body: { month: string; customerCode?: string }) =>
+      request('/billing/other-charges/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => parseJson<{ data: OtherChargeGenerateResult }>(r)),
+
+    listReceivables: (params: {
+      from: string;
+      to: string;
+      customerCode?: string;
+      asOf?: string;
+      interestPercent?: number;
+      creditDays?: number;
+    }) => {
+      const qs = new URLSearchParams({ from: params.from, to: params.to });
+      if (params.customerCode?.trim()) qs.set('customerCode', params.customerCode.trim().toUpperCase());
+      if (params.asOf) qs.set('asOf', params.asOf);
+      if (params.interestPercent != null) qs.set('interestPercent', String(params.interestPercent));
+      if (params.creditDays != null) qs.set('creditDays', String(params.creditDays));
+      return request(`/billing/payments/receivables?${qs.toString()}`).then((r) =>
+        parseJson<{ data: ReceivablesResult }>(r),
+      );
+    },
+
+    listInvoicePayments: (invoiceId: string) =>
+      request(`/billing/payments/invoice/${invoiceId}`).then((r) =>
+        parseJson<{ data: { items: InvoicePayment[]; total: number } }>(r),
+      ),
+
+    createInvoicePayment: (body: InvoicePaymentInput) =>
+      request('/billing/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => parseJson<{ data: InvoicePayment }>(r)),
+
+    deleteInvoicePayment: (id: string) =>
+      request(`/billing/payments/${id}`, { method: 'DELETE' }).then((r) => parseJson(r)),
 
     updatePriceCardAirline: (id: string, body: Record<string, unknown>) =>
       request(`/billing/price-card-airlines/${id}`, {
@@ -1726,8 +2144,8 @@ export function createBillingApi({ getApiBase, fetch }: BillingApiConfig) {
     fetchInvoicePdfBlob,
 
     openInvoicePdf: async (id: string) => {
-      const { blob, fileName } = await fetchInvoicePdfBlob(id);
-      openPdfBlob(blob, fileName);
+      const url = billingUrl(getApiBase(), `/billing/invoices/${encodeURIComponent(id)}/pdf/file`);
+      openPdfAtUrl(url);
     },
 
     openInvoiceAnnexure: async (id: string) => {

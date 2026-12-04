@@ -120,6 +120,9 @@ export const contractUi = {
 
   nestedCard:
     'rounded-xl border border-slate-200 bg-white p-4 shadow-xs',
+  /** Scrolls inside its own box. No scrollbar is drawn and the page behind does not move. */
+  scrollHidden:
+    'overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
   fieldCard:
     'min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm shadow-xs',
 
@@ -150,18 +153,28 @@ export function ContractHero({
   subtitle,
   actions,
   meta,
+  compact = false,
 }: {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
   meta?: ReactNode;
+  /** One short row: smaller title, subtitle kept for screen readers only. */
+  compact?: boolean;
 }) {
   return (
-    <header className={cn(contractUi.hero, 'mb-6')}>
-      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <header className={cn(contractUi.hero, compact ? 'mb-3' : 'mb-6')}>
+      <div
+        className={cn(
+          'flex min-w-0 flex-col lg:flex-row lg:justify-between',
+          compact ? 'gap-2 lg:items-center' : 'gap-4 lg:items-end',
+        )}
+      >
         <div className="min-w-0">
-          <h1 className={contractUi.heroTitle}>{title}</h1>
-          {subtitle ? <p className={contractUi.heroSubtitle}>{subtitle}</p> : null}
+          <h1 className={cn(contractUi.heroTitle, compact && 'text-2xl')}>{title}</h1>
+          {subtitle ? (
+            <p className={compact ? 'sr-only' : contractUi.heroSubtitle}>{subtitle}</p>
+          ) : null}
           {meta ? <div className="mt-3">{meta}</div> : null}
         </div>
         {actions ? (
@@ -268,6 +281,8 @@ export function ContractSection({
   collapsible = false,
   open = true,
   onOpenChange,
+  actions,
+  bodyClassName,
 }: {
   title: string;
   description?: string;
@@ -276,6 +291,9 @@ export function ContractSection({
   collapsible?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Shown on the right of a non-collapsible header. */
+  actions?: ReactNode;
+  bodyClassName?: string;
 }) {
   const bodyOpen = !collapsible || open;
   const heading = (
@@ -310,9 +328,12 @@ export function ContractSection({
           {heading}
         </button>
       ) : (
-        <header className="border-b border-[#1C0770] bg-[#1C0770] px-4 py-3 sm:px-5">{heading}</header>
+        <header className="flex items-center justify-between gap-3 border-b border-[#1C0770] bg-[#1C0770] px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-start gap-2">{heading}</div>
+          {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+        </header>
       )}
-      {bodyOpen ? <div className="p-4 sm:p-5">{children}</div> : null}
+      {bodyOpen ? <div className={cn('p-4 sm:p-5', bodyClassName)}>{children}</div> : null}
     </div>
   );
 }

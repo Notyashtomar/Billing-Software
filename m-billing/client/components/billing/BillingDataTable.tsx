@@ -27,6 +27,8 @@ type BillingDataTableProps<T> = {
   stickyHeader?: boolean;
   /** Optional footer below the table (e.g. row count). */
   footer?: ReactNode;
+  /** Extra classes on the table element, e.g. to fit it to the card width. */
+  tableClassName?: string;
 };
 
 export function BillingDataTable<T>({
@@ -39,6 +41,7 @@ export function BillingDataTable<T>({
   maxScrollHeight,
   stickyHeader = false,
   footer,
+  tableClassName,
 }: BillingDataTableProps<T>) {
   if (loading) {
     return (
@@ -59,11 +62,11 @@ export function BillingDataTable<T>({
         className={cn(
           'billing-table-scroll overflow-x-auto',
           scrollInside &&
-            'min-h-0 flex-1 overflow-y-auto overscroll-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]',
+            'billing-table-scroll--inner min-h-0 flex-1 overflow-y-auto overscroll-y-auto touch-pan-y [-webkit-overflow-scrolling:touch]',
         )}
         style={maxScrollHeight ? { maxHeight: maxScrollHeight } : undefined}
       >
-        <table className={billingUi.table}>
+        <table className={cn(billingUi.table, tableClassName)}>
           <thead>
             <tr>
               {columns.map((col) => (

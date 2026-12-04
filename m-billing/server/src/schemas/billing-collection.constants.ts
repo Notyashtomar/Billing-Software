@@ -32,6 +32,10 @@ export const BillingDocType = {
   EbcCollection: 'ebc_collection',
   /** AERA ground-handling tariff order (ceiling rates) for a station. */
   AeraTariff: 'aera_tariff',
+  /** Monthly fixed charge or one-off disbursement billed to an airline. */
+  OtherCharge: 'other_charge',
+  /** Money received against an issued invoice. */
+  Payment: 'payment',
 } as const;
 
 export type BillingDocTypeValue = (typeof BillingDocType)[keyof typeof BillingDocType];
