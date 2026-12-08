@@ -158,6 +158,8 @@ describe('rendered tax invoice PDF', () => {
       lines: adsLines,
     });
     expect(input.serviceCode).toBe('ADS');
+    expect(cells).toContain('MSME No.');
+    expect(cells.some((cell) => cell.startsWith('MSME No.'))).toBe(true);
     expect(cells).toContain('05 November 2026');
     expect(cells.filter((cell) => CLOCK_AFTER_DATE.test(cell))).toEqual([]);
     expectInOrder(cells, ['Air Starter Unit', 'GPU-90KV', 'Wheel Chair - WCHC']);

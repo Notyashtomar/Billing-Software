@@ -64,6 +64,13 @@ describe('ADS rule conditions from the contract remark', () => {
       '00:25 dep STBY',
       '00:31 01 Kept for standby',
       '01:00(PUSH BACK STAND BY BAY 245)',
+      '00:15(S/BY ON DEP REF BY KLM ENG)',
+      '00:10 ( S/BY ON DEP)',
+      '00:45 ( KEPT S/BY AT BAY )',
+      '00:30 (ON S/BY)',
+      '00:20 ( S-BY ON ARR )',
+      '00:00 SBY, NOT USED',
+      '00:06 SBY',
     ]) {
       expect(isAdsStandbyRemark(remark)).toBe(true);
     }

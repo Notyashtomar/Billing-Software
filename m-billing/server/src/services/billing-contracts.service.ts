@@ -879,13 +879,16 @@ export class BillingContractsService {
           : undefined;
 
       const aircraftTypes = (() => {
+        // The Aircraft tab is the list every rule bills. A type added there
+        // is priced on regenerate even when an older rule row still lists fewer types.
+        if (aircraftList.length > 0) return aircraftList;
         const multi = sanitizeContractAircraftTypes(rule.aircraftTypes ?? []);
         if (multi.length > 0) return multi;
         if (rule.aircraftType?.trim()) {
           const legacy = sanitizeContractAircraftTypes([rule.aircraftType]);
           if (legacy.length > 0) return legacy;
         }
-        return aircraftList.length > 0 ? aircraftList : [''];
+        return [''];
       })();
       const flightCategories = resolveAdsRuleFlightCategories(defaultCategory, rule.category);
 

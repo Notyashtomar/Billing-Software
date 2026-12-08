@@ -306,6 +306,14 @@ export class UpdateCustomBillDraftDto {
   serviceTableTitle?: string;
 
   @IsOptional()
+  @IsString()
+  billToMsme?: string;
+
+  @IsOptional()
+  @IsString()
+  companyMsme?: string;
+
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CustomBillLineOverrideDto)

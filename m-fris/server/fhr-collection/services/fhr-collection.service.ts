@@ -1717,7 +1717,9 @@ export class FhrCollectionService implements OnModuleInit {
     for (const k of formKeys) {
       if (dto[k] === undefined) continue;
       if (k === 'equipmentDetails' && Array.isArray(dto.equipmentDetails)) {
-        set.equipmentDetails = normalizeFhrEquipmentDetailItems(dto.equipmentDetails);
+        set.equipmentDetails = normalizeFhrEquipmentDetailItems(dto.equipmentDetails, {
+          preserveWritten: dto.preserveWrittenEquipmentNames === true,
+        });
         continue;
       }
       if (

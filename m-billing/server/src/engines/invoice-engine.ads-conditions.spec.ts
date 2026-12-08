@@ -109,17 +109,68 @@ describe('InvoiceEngineService ADS contract conditions', () => {
         adsEquipmentRules: rules,
       });
       expect(composed.lines).toHaveLength(2);
-      const normal = composed.lines.find((line) => line.description === 'Ground Power Unit-140 KV')!;
-      const standby = composed.lines.find((line) => line.description !== 'Ground Power Unit-140 KV')!;
+      const normal = composed.lines.find((line) => line.description === 'Ground Power Unit - 140KV')!;
+      const standby = composed.lines.find((line) => line.description !== 'Ground Power Unit - 140KV')!;
       expect(normal.quantity).toBe(1);
       expect(normal.unitPrice).toBe(7800);
-      expect(standby.description).toBe('Ground Power Unit-140 KV [50% stand by charged]');
+      expect(standby.description).toBe('Ground Power Unit - 140KV [50% stand by charged]');
       expect(standby.quantity).toBe(1);
       expect(standby.unitPrice).toBe(7800);
       expect(standby.lineAmountExclTax).toBe(3900);
       expect(standby.sourceRef?.standbyChargePercent).toBe(50);
       expect(standby.sourceRef?.standbyListedRate).toBe(true);
       expect(composed.subtotalExclTax).toBe(11700);
+    });
+
+    it('bills S/BY and SBY remarks at the standby percent', async () => {
+      const composed = await compose(
+        service,
+        [
+          use({
+            serial: '1',
+            equipment: 'Air Start Unit - Wide Body',
+            uom: 'Per Turnaround',
+            remarks: '00:15(S/BY ON DEP REF BY KLM ENG)',
+          }),
+          use({
+            serial: '2',
+            equipment: 'Air Start Unit - Wide Body',
+            uom: 'Per Turnaround',
+            remarks: '00:10',
+          }),
+          use({
+            serial: '3',
+            equipment: 'Air Start Unit - Wide Body',
+            uom: 'Per Turnaround',
+            remarks: '00:06 SBY',
+          }),
+        ],
+        {
+          adsBillingEnabled: true,
+          conditionalCharges: { standbyChargesPercent: 50 },
+          adsEquipmentRules: [
+            {
+              serviceCode: 'Air Start Unit - Wide Body',
+              includedForAds: true,
+              alwaysChargeable: true,
+              unitPriceINR: 10000,
+              uom: 'Per Turnaround',
+              aircraftTypes: [],
+            },
+          ],
+        },
+        'MAA',
+      );
+      expect(composed.lines).toHaveLength(2);
+      const normal = composed.lines.find((line) => line.description === 'Air Start Unit - Wide Body')!;
+      const standby = composed.lines.find((line) => line.description !== 'Air Start Unit - Wide Body')!;
+      expect(normal.quantity).toBe(1);
+      expect(normal.lineAmountExclTax).toBe(10000);
+      expect(standby.description).toBe('Air Start Unit - Wide Body [50% stand by charged]');
+      expect(standby.quantity).toBe(2);
+      expect(standby.unitPrice).toBe(10000);
+      expect(standby.lineAmountExclTax).toBe(10000);
+      expect(standby.sourceRef?.standbyChargePercent).toBe(50);
     });
 
     it('bills standby in full when the contract has no standby percent', async () => {
@@ -217,7 +268,7 @@ describe('InvoiceEngineService ADS contract conditions', () => {
       { ...contract, billBmeEquipment: true },
     );
     expect(onlyBmeBilled.lines).toHaveLength(1);
-    expect(onlyBmeBilled.lines[0].description).toBe('Ground Power Unit-140 KV');
+    expect(onlyBmeBilled.lines[0].description).toBe('Ground Power Unit (BME)');
     expect(onlyBmeBilled.lines[0].unitPrice).toBe(6600);
 
     const besideNamedGpu = await compose(
@@ -244,7 +295,7 @@ describe('InvoiceEngineService ADS contract conditions', () => {
       contract,
     );
     expect(besideNamedGpu.lines).toHaveLength(1);
-    expect(besideNamedGpu.lines[0].description).toBe('Ground Power Unit-140 KV');
+    expect(besideNamedGpu.lines[0].description).toBe('Ground Power Unit - 140KV');
     expect(besideNamedGpu.lines[0].sourceRef?.usedQuantity).toBe(1);
   });
   });
@@ -586,6 +637,59 @@ describe('InvoiceEngineService ADS contract conditions', () => {
     });
   });
 
+  it('bills Cathay wheelchairs from the combined contract name after 900 free', async () => {
+    const contract = {
+      adsBillingEnabled: true,
+      adsEquipmentRules: [
+        {
+          serviceCode: 'Wheel Chair-WCHR/WCHC/WCHS',
+          includedForAds: true,
+          unitPriceINR: 600,
+          uom: 'Per Service',
+          remarks: '900 Per month based on double daily flights',
+          aircraftTypes: [],
+        },
+      ],
+    };
+    const composed = await compose(service, [
+      use({
+        serial: '1',
+        equipment: 'WCHR',
+        serviceCode: 'Scheduled Flight - WCHR',
+        uom: 'Per Service',
+        qty: 950,
+        date: '2026-11-02',
+        customerCode: 'CX',
+      }),
+      use({
+        serial: '2',
+        equipment: 'WCHS',
+        serviceCode: 'Scheduled Flight - WCHS',
+        uom: 'Per Service',
+        qty: 40,
+        date: '2026-11-03',
+        customerCode: 'CX',
+      }),
+      use({
+        serial: '3',
+        equipment: 'WCHC',
+        serviceCode: 'Scheduled Flight - WCHC',
+        uom: 'Per Service',
+        qty: 20,
+        date: '2026-11-04',
+        customerCode: 'CX',
+      }),
+    ], contract);
+    const charged = composed.lines.reduce((sum, line) => sum + line.quantity, 0);
+    const used = composed.lines.reduce(
+      (sum, line) => sum + Number(line.sourceRef?.usedQuantity ?? 0),
+      0,
+    );
+    expect(used).toBe(1010);
+    expect(charged).toBe(110);
+    expect(composed.lines.every((line) => line.unitPrice === 600)).toBe(true);
+  });
+
   it('gives one monthly pool of free wheelchairs to WCHR, WCHS and WCHC together', async () => {
     const contract = {
       adsBillingEnabled: true,
@@ -627,20 +731,20 @@ describe('InvoiceEngineService ADS contract conditions', () => {
       chair('2', 'WCHC', 1, '2026-09-02'),
     ];
     const composed = await compose(service, records, contract);
-    // Pool of 5: 3 on the 1st, 1 WCHC on the 2nd, 1 of the 4 on the 3rd. 3 are charged.
+    // Separate WCHC does not use the WCHR/S pool. 3 + 4 against 5 free charges 2.
     expect(composed.lines).toHaveLength(1);
-    expect(composed.lines[0].quantity).toBe(3);
+    expect(composed.lines[0].quantity).toBe(2);
     expect(composed.lines[0].unitPrice).toBe(600);
     expect(composed.lines[0].sourceRef?.usedQuantity).toBe(7);
-    expect(composed.lines[0].sourceRef?.freeAllowance).toBe(4);
-    expect(composed.lines[0].sourceRef?.chargedByFlight).toEqual({ '3': 3 });
+    expect(composed.lines[0].sourceRef?.freeAllowance).toBe(5);
+    expect(composed.lines[0].sourceRef?.chargedByFlight).toEqual({ '3': 2 });
 
     const table = buildAdsAnnexureTable(records as never, contract.adsEquipmentRules, composed.lines);
     expect(table.rows.map((row) => row.serialNo)).toEqual(['3']);
-    expect(Object.values(table.totals)).toEqual([3]);
+    expect(Object.values(table.totals)).toEqual([2]);
   });
 
-  it('uses one free count for WCHR, WCHS and WCHC when their FOC matches', async () => {
+  it('keeps a separate WCHC free count even when the number matches WCHR/S', async () => {
     const contract = {
       adsBillingEnabled: true,
       adsEquipmentRules: [
@@ -685,11 +789,10 @@ describe('InvoiceEngineService ADS contract conditions', () => {
       contract,
     );
     const wchr = composed.lines.find((line) => line.description.includes('WCHR'))!;
-    const wchc = composed.lines.find((line) => line.description.includes('WCHC'))!;
+    const wchc = composed.lines.find((line) => line.description.includes('WCHC'));
     expect(wchr.quantity).toBe(1);
     expect(wchr.unitPrice).toBe(600);
-    expect(wchc.quantity).toBe(2);
-    expect(wchc.unitPrice).toBe(900);
+    expect(wchc).toBeUndefined();
   });
 
   it('bills nothing while the month stays inside the wheelchair pool', async () => {

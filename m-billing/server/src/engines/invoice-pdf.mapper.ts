@@ -52,6 +52,8 @@ type InvoiceHeaderLike = {
     placeOfSupply?: string;
     serviceStation?: string;
     serviceTableTitle?: string;
+    billToMsme?: string;
+    companyMsme?: string;
   };
 };
 
@@ -110,6 +112,8 @@ type CustomerLike = {
   showPanOnInvoice?: boolean;
   panNumber?: string;
   msmeNumber?: string;
+  /** Older customer field. Used when MSME number is blank. */
+  msmeRegistrationNo?: string;
   /** When true, print VAT number on the invoice. */
   showVatOnInvoice?: boolean;
   vatNumber?: string;
@@ -593,7 +597,10 @@ function resolveBillTo(customer: CustomerLike | null | undefined) {
     pan: showPan ? storedPan || panFromGstin(customerGstin) : undefined,
     vat: showVat ? storedVat : undefined,
     stateCode: extractStateCode(customerGstin),
-    msme: customer?.msmeNumber?.trim().toUpperCase() || undefined,
+    msme:
+      customer?.msmeNumber?.trim().toUpperCase() ||
+      customer?.msmeRegistrationNo?.trim().toUpperCase() ||
+      undefined,
   };
 }
 
@@ -760,6 +767,9 @@ export function buildInvoicePdfInput(params: BuildInvoicePdfInputParams): Invoic
   }
   if (overrides?.billToStateCode?.trim()) {
     billTo.stateCode = overrides.billToStateCode.trim();
+  }
+  if (overrides?.billToMsme?.trim()) {
+    billTo.msme = overrides.billToMsme.trim().toUpperCase();
   }
 
   const serviceTableTitleResolved =
@@ -930,7 +940,7 @@ export function buildInvoicePdfInput(params: BuildInvoicePdfInputParams): Invoic
       cin: companyDefaults.cin,
       phone: companyDefaults.phone,
       pan: companyDefaults.pan,
-      msme: companyDefaults.msme,
+      msme: header.customBillOverrides?.companyMsme?.trim() || companyDefaults.msme,
     },
     invoiceNumber: header.invoiceNumber?.trim() || header.draftNumber,
     invoiceDate: formatInvoiceDate(

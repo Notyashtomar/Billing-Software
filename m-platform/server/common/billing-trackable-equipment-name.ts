@@ -709,9 +709,14 @@ export function toBillingTrackableFullName(
   return resolve(manpowerByKey) ?? cleaned;
 }
 
-/** Normalize `fhr_collection.equipmentDetails[]` names to billing full forms. */
+/**
+ * Normalize `fhr_collection.equipmentDetails[]` names to billing full forms.
+ * `preserveWritten` keeps each name exactly as supplied (Delhi workbook seed).
+ * A BME mark is never rewritten to a name that drops BME.
+ */
 export function normalizeFhrEquipmentDetailItems(
   rows: unknown,
+  opts?: { preserveWritten?: boolean },
 ): Record<string, unknown>[] {
   if (!Array.isArray(rows)) return [];
   return rows.map((row) => {
@@ -719,7 +724,11 @@ export function normalizeFhrEquipmentDetailItems(
     const rec = row as Record<string, unknown>;
     const raw = String(rec.equipment_name ?? rec.equipmentName ?? '').trim();
     if (!raw) return rec;
+    if (opts?.preserveWritten) {
+      return raw === rec.equipment_name ? rec : { ...rec, equipment_name: raw };
+    }
     const full = toBillingTrackableFullName(raw, 'auto');
+    if (/bme/i.test(raw) && !/bme/i.test(full)) return rec;
     if (full === raw) return rec;
     return { ...rec, equipment_name: full };
   });

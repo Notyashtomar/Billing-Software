@@ -1996,6 +1996,8 @@ export function createBillingApi({ getApiBase, fetch }: BillingApiConfig) {
         billToGstin?: string;
         billToPan?: string;
         billToStateCode?: string;
+        billToMsme?: string;
+        companyMsme?: string;
         placeOfSupply?: string;
         serviceStation?: string;
         serviceTableTitle?: string;

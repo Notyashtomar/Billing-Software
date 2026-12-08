@@ -754,7 +754,7 @@ describe('InvoiceEngineService', () => {
     );
 
     expect(composed.lines).toHaveLength(1);
-    expect(composed.lines[0].description).toBe('GPU-NB');
+    expect(composed.lines[0].description).toBe('Ground Power Unit - Narrow Body');
     expect(composed.lines[0].serviceCode).toBe('ADS');
     expect(composed.lines[0].unitPrice).toBe(12206);
   });
@@ -891,9 +891,8 @@ describe('InvoiceEngineService', () => {
       'INR',
       contract,
     );
-    // Lines are named after the live contract rule (GPU-NB), not the FHR label.
     expect(excluded.lines).toHaveLength(1);
-    expect(excluded.lines[0].description).toBe('GPU-NB');
+    expect(excluded.lines[0].description).toBe('Ground Power Unit - 140KV');
     expect(excluded.lines[0].quantity).toBe(2);
 
     await expect(
@@ -913,10 +912,11 @@ describe('InvoiceEngineService', () => {
       'INR',
       { ...contract, billBmeEquipment: true },
     );
-    // Same rule → one merged line; the BME unit (1) joins the 140KV units (2).
-    expect(included.lines).toHaveLength(1);
-    expect(included.lines[0].description).toBe('GPU-NB');
-    expect(included.lines[0].quantity).toBe(3);
+    const includedByName = Object.fromEntries(
+      included.lines.map((line) => [line.description, line.quantity]),
+    );
+    expect(includedByName['Ground Power Unit (BME)']).toBe(1);
+    expect(includedByName['Ground Power Unit - 140KV']).toBe(2);
   });
 
   it('ADS: applies July contract rules when STA is DD/MM/YYYY', async () => {
@@ -1119,7 +1119,7 @@ describe('InvoiceEngineService', () => {
     );
 
     expect(composed.lines).toHaveLength(1);
-    expect(composed.lines[0].description).toBe('GPU-NB');
+    expect(composed.lines[0].description).toBe('Ground Power Unit - 90KV');
     expect(composed.lines[0].serviceCode).toBe('ADS');
     expect(composed.lines.some((l) => /cones/i.test(l.description))).toBe(false);
   });
@@ -1177,8 +1177,8 @@ describe('InvoiceEngineService', () => {
     );
 
     expect(composed.lines).toHaveLength(1);
-    expect(composed.lines[0].description).toBe('Ground Power Unit - 180KV');
-    expect(composed.lines[0].sourceRef?.particular).toBe('Ground Power Unit - 180KV');
+    expect(composed.lines[0].description).toBe('Ground Power Unit - Wide Body');
+    expect(composed.lines[0].sourceRef?.particular).toBe('Ground Power Unit - Wide Body');
     expect(composed.lines[0].quantity).toBe(9);
     expect(composed.lines[0].unitPrice).toBe(3176);
   });
@@ -1241,7 +1241,7 @@ describe('InvoiceEngineService', () => {
     );
 
     expect(composed.lines).toHaveLength(1);
-    expect(composed.lines[0].description).toBe('PBNB');
+    expect(composed.lines[0].description).toBe('Push Back Narrow Body');
     expect(composed.lines[0].serviceCode).toBe('ADS');
     // used across flights = 1+1+1+2 = 5, including flights that billed nothing.
     // free 1/flight → only the 2-use flight bills 1.
@@ -1429,6 +1429,83 @@ describe('InvoiceEngineService', () => {
     expect(composed.lines[0].sourceRef?.usedQuantity).toBe(41);
     expect(composed.lines[0].quantity).toBe(31);
     expect(composed.lines[0].unitPrice).toBe(1091);
+  });
+
+  it('ADS: Finnair WCHR and WCHS share one WCHR/S free count and leave WCHC alone', async () => {
+    const contract = {
+      adsBillingEnabled: true,
+      aircraftTypes: ['A330-300'],
+      adsEquipmentRules: [
+        {
+          serviceCode: 'Wheel Chair - WCHR/S',
+          includedForAds: true,
+          freePerFlight: 6,
+          unitPriceINR: 819,
+          uom: 'Per Usage',
+          aircraftTypes: ['A330-300'],
+        },
+        {
+          serviceCode: 'WCHC',
+          includedForAds: true,
+          alwaysChargeable: true,
+          freePerFlight: 0,
+          unitPriceINR: 1213,
+          uom: 'Per Usage',
+          aircraftTypes: ['A330-300'],
+        },
+      ],
+    };
+    const line = (
+      serial: string,
+      usageRowId: string,
+      particular: string,
+      qty: number,
+    ) => ({
+      _id: new Types.ObjectId(),
+      customerCode: 'AY',
+      customerName: 'Finnair',
+      billingPeriodStart: new Date('2026-11-01'),
+      billingPeriodEnd: new Date('2026-11-30'),
+      sourceType: 'ads',
+      sourceRef: { serialNo: serial, usageRowId, flightNo: 'AY121/AY122' },
+      operationalSnapshot: {
+        aircraftType: 'A330-300',
+        equipment_name: particular,
+        adsParticular: particular,
+        qty,
+        billingDateYmd: '2026-11-15',
+        flightNo: 'AY121/AY122',
+        serialNumber: serial,
+      },
+      rateMatch: {
+        serviceCode: particular,
+        unitPrice: particular === 'WCHC' ? 1213 : 819,
+        usedUnits: qty,
+        freeAllowance: particular === 'WCHC' ? 0 : 6,
+        particular,
+        aircraftType: 'A330-300',
+        uom: 'Per Usage',
+        pricingBasis: 'rate_card',
+      },
+    });
+    const composed = await service.composeFromPreparation(
+      {} as never,
+      [
+        line('1', '1:wchr', 'WCHR', 5),
+        line('2', '2:wchs', 'WCHS', 9),
+        line('1', '1:wchc', 'WCHC', 1),
+      ] as never,
+      new Date('2026-11-30'),
+      'INR',
+      contract,
+    );
+    const wchrS = composed.lines.find((row) => row.description === 'Wheel Chair - WCHR/S');
+    const wchc = composed.lines.find((row) => row.description === 'Wheel Chair - WCHC');
+    expect(wchrS?.sourceRef?.usedQuantity).toBe(14);
+    expect(wchrS?.quantity).toBe(8);
+    expect(wchrS?.unitPrice).toBe(819);
+    expect(wchc?.quantity).toBe(1);
+    expect(wchc?.unitPrice).toBe(1213);
   });
 
   it('ADS: equipment on an aircraft that is not on the contract rule is not billed', async () => {

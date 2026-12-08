@@ -5,7 +5,7 @@
  * Workbook: `data/DEL-SCH-EQUP-DATA-SEPT-2026.xls` (sheet `Sheet1`).
  * Matches existing flights by Serial Number and stamps equipment only when
  * `stationCode` is DEL. Displayed STD dates are read as dd/mm/yyyy.
- * Equipment No values are stored as billing full names for the GSE report.
+ * Equipment No is stored as written in the workbook, including a BME mark.
  *
  * Usage (from `BWMS/apps/api/`, MONGO_URI in `.env`):
  *   npm run seed:del-sept-equipment:dry-run

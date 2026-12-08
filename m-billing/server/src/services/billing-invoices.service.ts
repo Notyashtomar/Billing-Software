@@ -235,6 +235,8 @@ export class BillingInvoicesService {
             name: customerMaster.name,
             address: resolveBillingCustomerAddress(customerMaster),
             gstRegistrationNo: customerMaster.gstRegistrationNo,
+            msmeNumber: customerMaster.msmeNumber,
+            msmeRegistrationNo: customerMaster.msmeRegistrationNo,
           }
         : undefined,
     });
@@ -1095,6 +1097,7 @@ export class BillingInvoicesService {
           showPanOnInvoice: customer?.showPanOnInvoice === true,
           panNumber: customer?.panNumber,
           msmeNumber: customer?.msmeNumber,
+          msmeRegistrationNo: customer?.msmeRegistrationNo,
           showVatOnInvoice: customer?.showVatOnInvoice === true,
           vatNumber: customer?.vatNumber,
           invoiceTerms: customer?.invoiceTerms,

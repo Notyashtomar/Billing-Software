@@ -12,7 +12,7 @@ import * as XLSX from 'xlsx';
  * | Flight No              | flightNo           | `terminalDetails.FlightNo` — match/verify key only                |
  * | STD Date               | stdDate            | `terminalDetails.STDDate` / `rampDetails1.STDDate` — match key    |
  * | ATD Date               | atdDate            | `mainDetails.ATDDate` — match/verify key only                     |
- * | Equipment No           | equipmentNo        | `equipmentDetails[].equipment_name` — **written as billing full form** |
+ * | Equipment No           | equipmentNo        | `equipmentDetails[].equipment_name` — billing full form; **Delhi stores the workbook text as written, including BME** |
  * | Quantity               | quantity           | `equipmentDetails[].equipment_quantity` — **written**             |
  * | Route                  | route              | `mainDetails.Route` / `rampDetails1.Route` — match key only       |
  * | Usages Time            | usageTime          | `equipmentDetails[].usage_time` — **written**                     |

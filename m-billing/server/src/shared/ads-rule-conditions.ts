@@ -48,10 +48,17 @@ export function adsRulesNeedFlightContext(
   });
 }
 
+/**
+ * Flight-report spellings of standby, used on every station:
+ * "STAND BY", "STAND-BY", "STANDBY", "STBY", "SBY", "S/BY", "S-BY", "S.BY".
+ */
+const ADS_STANDBY_REMARK =
+  /\bstand\s*-?\s*by\b|\bstby\b|\bsby\b|\bs\s*[/.-]\s*by\b/i;
+
 /** Flight report remark says the equipment was kept on standby. */
 export function isAdsStandbyRemark(remarks: unknown): boolean {
   const text = String(remarks ?? '');
-  if (!/\bstand\s*-?\s*by\b|\bstby\b/i.test(text)) return false;
+  if (!ADS_STANDBY_REMARK.test(text)) return false;
   // Waiting for a tow, an ATC release, or a cancelled departure is not standby mode.
   if (/\batc\b|a\/c\s*tow|aircraft\s*tow|\bdep(?:arture)?\s+cancell/i.test(text)) return false;
   return true;

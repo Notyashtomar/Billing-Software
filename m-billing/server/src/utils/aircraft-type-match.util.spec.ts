@@ -19,6 +19,30 @@ describe('aircraft-type-match.util', () => {
     );
   });
 
+  it('prices a newly listed contract aircraft from the shared contract rate', () => {
+    const cards = [
+      { aircraftType: 'A320', category: 'Int', unitPriceINR: 5000, validFrom: '2026-01-01' },
+      { aircraftType: 'A321', category: 'Int', unitPriceINR: 5000, validFrom: '2026-01-01' },
+    ];
+    expect(
+      pickBestRateCardForFlight(cards, 'B777-300', 'Int', undefined, ['A320', 'A321', 'B777'])
+        ?.unitPriceINR,
+    ).toBe(5000);
+    expect(
+      pickBestRateCardForFlight(cards, 'B777-300', 'Int', undefined, ['A320', 'A321']),
+    ).toBeNull();
+  });
+
+  it('does not borrow a contract rate when listed aircraft have different prices', () => {
+    const cards = [
+      { aircraftType: 'A320', category: 'Int', unitPriceINR: 5000, validFrom: '2026-01-01' },
+      { aircraftType: 'A380', category: 'Int', unitPriceINR: 9000, validFrom: '2026-01-01' },
+    ];
+    expect(
+      pickBestRateCardForFlight(cards, 'B777-300', 'Int', undefined, ['A320', 'A380', 'B777']),
+    ).toBeNull();
+  });
+
   it('matches parent aircraft tokens inside flight equipment strings', () => {
     expect(aircraftTokenMatchesFlight('A320-800', 'A320')).toBe(true);
     expect(aircraftTokenMatchesFlight('B737/A320', 'A320')).toBe(true);

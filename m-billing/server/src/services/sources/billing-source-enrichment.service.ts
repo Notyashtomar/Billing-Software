@@ -10,6 +10,10 @@ import {
   type BillingAircraftMasterDocument,
 } from '../../schemas/billing-aircraft-master.schema';
 import {
+  BillingEquipmentMaster,
+  type BillingEquipmentMasterDocument,
+} from '../../schemas/billing-equipment-master.schema';
+import {
   BillingContract,
   BillingContractDocument,
   BillingCustomer,
@@ -81,6 +85,11 @@ import {
   resolveAdsPricingFromContractRule,
 } from '../../shared/ads-equipment-inclusion.util';
 import { lookupExactAdhocRate, lookupRafAdhocRate } from '../../shared/raf-adhoc-lookup';
+import {
+  parentEquipmentNames,
+  pickAdsContractRateCard,
+  type EquipmentMasterNameRow,
+} from '../../shared/equipment-master-alias.util';
 import { serviceCodeContainsParticular } from '../../utils/rate-card-service-match.util';
 import { classifyFlightScenarioForPreparation } from '../../utils/invoice-concession.util';
 
@@ -95,6 +104,7 @@ type EnrichmentCache = {
   bhsEntriesByCustomer: Map<string, Array<BillingPriceCardAirline & { _id?: unknown }>>;
   stationCode?: string;
   aircraftMaster: AircraftMasterTariffRow[];
+  equipmentMaster: EquipmentMasterNameRow[];
   icaoOf?: (aircraftType: string) => string | null;
   rafAdhoc: Array<{
     label: string;
@@ -134,6 +144,8 @@ export class BillingSourceEnrichmentService {
     private readonly rafAdhocModel: Model<BillingRafAdhocRateDocument>,
     @InjectModel(BillingAircraftMaster.name)
     private readonly aircraftMasterModel: Model<BillingAircraftMasterDocument>,
+    @InjectModel(BillingEquipmentMaster.name)
+    private readonly equipmentMasterModel: Model<BillingEquipmentMasterDocument>,
     private readonly validationEngine: ValidationEngineService,
   ) {}
 
@@ -231,8 +243,10 @@ export class BillingSourceEnrichmentService {
 
     const needsBhs = inputs.some((input) => input.sourceType === 'scheduled_flight');
     const needsAds = inputs.some((input) => isAdsFamilySourceType(input.sourceType));
-    // ADS prices come from contract rules — skip Rate Cards load for ADS-only batches.
+    // ADS uses contract rate cards when the equipment rule names the parent
+    // (GPU) but the price is stored on another writing (GPU-NB).
     const needsRateCards =
+      needsAds ||
       needsBhs ||
       inputs.some(
         (input) =>
@@ -244,7 +258,7 @@ export class BillingSourceEnrichmentService {
     const needsRafAdhoc = needsAds || inputs.some((input) => input.sourceType === 'raf');
 
     const stationCode = String(ctx.stationCode ?? '').trim().toUpperCase();
-    const [customers, contracts, rateCards, bhsEntries, rafAdhoc, aircraftMaster] = await Promise.all([
+    const [customers, contracts, rateCards, bhsEntries, rafAdhoc, aircraftMaster, equipmentMaster] = await Promise.all([
       needsAds || needsBhs
         ? customerCodes.length > 0
           ? this.customerModel
@@ -337,6 +351,9 @@ export class BillingSourceEnrichmentService {
             .select('aircraftType icaoCode categoryCode stationCode activeSecondary')
             .lean()
         : Promise.resolve([]),
+      needsAds
+        ? this.equipmentMasterModel.find({}).select('itemNo description').lean()
+        : Promise.resolve([]),
     ]);
 
     const loadedCodes = new Set(customerCodes);
@@ -403,6 +420,7 @@ export class BillingSourceEnrichmentService {
       bhsEntriesByCustomer: this.groupByCustomerCode(bhsRows),
       stationCode: ctx.stationCode,
       aircraftMaster,
+      equipmentMaster,
       rafAdhoc: rafAdhoc.map((row) => ({
         label: String(row.label ?? ''),
         stationCode: String(row.stationCode ?? '*').toUpperCase(),
@@ -595,11 +613,15 @@ export class BillingSourceEnrichmentService {
       operationalData.categoryOfFlight ?? '',
     ).trim();
 
+    const contractAircraft = (cache.contractsByCustomer.get(customerCode) ?? [])
+      .filter((contract) => !contractKey || String(contract._id ?? '') === contractKey)
+      .flatMap((contract) => contract.aircraftTypes ?? []);
     return pickBestRateCardForFlight(
       candidates,
       flightAircraft,
       categoryOfFlight,
       this.storedIcaoOf(cache),
+      contractAircraft,
     );
   }
 
@@ -1008,16 +1030,22 @@ export class BillingSourceEnrichmentService {
         fullyPackageIncluded = true;
         usedUnits = this.resolveAdsUsedUnits(input.operationalData, null, adsUom);
       } else {
+        const equipmentName = String(
+          input.operationalData.equipment_name ??
+            input.operationalData.equipmentName ??
+            input.operationalData.equipmentCode ??
+            input.operationalData.abbr ??
+            '',
+        );
+        const aliasNames = parentEquipmentNames(
+          [particular, equipmentName, input.serviceCode],
+          cache.equipmentMaster,
+        );
         const rulePricing = resolveAdsPricingFromContractRule(rulesContract, {
           serviceCode: input.serviceCode,
           particular,
-          equipmentName: String(
-            input.operationalData.equipment_name ??
-              input.operationalData.equipmentName ??
-              input.operationalData.equipmentCode ??
-              input.operationalData.abbr ??
-              '',
-          ),
+          equipmentName,
+          aliasNames,
           aircraftType,
           flightCategory: String(
             input.operationalData.categoryOfFlight ??
@@ -1145,10 +1173,43 @@ export class BillingSourceEnrichmentService {
             pricingBasis = 'package_inclusive';
             fullyPackageIncluded = true;
           } else {
-            // On contract but no price — treat as free until price set.
-            unitPrice = 0;
-            pricingBasis = 'package_inclusive';
-            fullyPackageIncluded = true;
+            const rateCardHit = pickAdsContractRateCard({
+              labels: [particular, equipmentName, input.serviceCode, liveRuleName],
+              aircraftType,
+              billingDate,
+              contractId: rulesContract?._id,
+              billingCurrency,
+              catalog: cache.equipmentMaster,
+              cards: cache.rateCardsByCustomer.get(
+                String(customerCode ?? '').trim().toUpperCase(),
+              ) ?? [],
+              contractAircraftTypes: (rulesContract as { aircraftTypes?: string[] } | null)
+                ?.aircraftTypes,
+            });
+            const cardPrice = rateCardHit
+              ? billingCurrency === 'USD'
+                ? Number(rateCardHit.unitPriceUSD)
+                : Number(rateCardHit.unitPriceINR)
+              : 0;
+            if (rateCardHit && Number.isFinite(cardPrice) && cardPrice > 0) {
+              unitPrice = cardPrice;
+              pricingBasis = 'rate_card';
+              fullyPackageIncluded = false;
+              adsUom = String(rateCardHit.uom ?? '').trim() || adsUom;
+              usedUnits = this.resolveAdsUsedUnits(input.operationalData, null, adsUom);
+              rateOrigin = {
+                listedPrice: cardPrice,
+                priceAfterAnnual: cardPrice,
+                aircraftType: aircraftType || undefined,
+                pricingBasis: 'rate_card',
+                tariffLabel: String(rateCardHit.serviceCode ?? ''),
+              };
+            } else {
+              // On contract but no price — treat as free until price set.
+              unitPrice = 0;
+              pricingBasis = 'package_inclusive';
+              fullyPackageIncluded = true;
+            }
           }
         }
       }
