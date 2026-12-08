@@ -60,4 +60,10 @@ export class UpsertFhrCollectionDto {
   @IsOptional()
   @IsObject()
   rafAdhocDetails?: Record<string, unknown>;
+
+  /**
+   * Delhi workbook seed: store `equipmentDetails[].equipment_name` as written.
+   * Direct service calls only; HTTP whitelist drops this field.
+   */
+  preserveWrittenEquipmentNames?: boolean;
 }

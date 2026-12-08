@@ -66,4 +66,13 @@ describe('normalizeFhrEquipmentDetailItems', () => {
     expect(out[0]?.equipment_name).toBe('Lower Deck Loader');
     expect(out[1]?.equipment_name).toBe('c1');
   });
+
+  it('keeps the workbook equipment name, including BME, when Delhi seeding asks for it', () => {
+    const out = normalizeFhrEquipmentDetailItems(
+      [{ equipment_name: 'GPU(BME)' }, { equipment_name: '  GPU-140KV  ' }],
+      { preserveWritten: true },
+    );
+    expect(out[0]?.equipment_name).toBe('GPU(BME)');
+    expect(out[1]?.equipment_name).toBe('GPU-140KV');
+  });
 });

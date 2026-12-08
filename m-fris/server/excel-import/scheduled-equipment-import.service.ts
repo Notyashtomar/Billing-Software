@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import * as XLSX from 'xlsx';
 import { FhrCollectionService } from '../fhr-collection/services/fhr-collection.service';
 import { toBillingTrackableFullName } from 'src/common/billing-trackable-equipment-name';
+import { resolveDelhiScheduledEquipmentName } from './delhi-equipment-name-map';
 import {
   CROSS_STATION_SYSTEM_SCOPE,
   fixedStationScope,
@@ -52,8 +53,10 @@ export type ScheduledEquipmentImportOptions = {
   /** Inclusive STD Date filter (`YYYY-MM-DD`). */
   toYmd?: string | null;
   /**
-   * Expand Excel `Equipment No` short codes to billing-trackable full names before write.
-   * Defaults to {@link toBillingTrackableFullName} for every station.
+   * Expand Excel `Equipment No` short codes before write.
+   * Delhi defaults to {@link resolveDelhiScheduledEquipmentName}: the workbook
+   * text is stored as written, and a BME mark is kept.
+   * Other stations default to {@link toBillingTrackableFullName}.
    */
   resolveEquipmentName?: (equipmentNo: string) => string;
   /** Only import these `Serial Number` values (comma-free list of numbers). */
@@ -235,7 +238,10 @@ export class ScheduledEquipmentImportService {
     const fromYmd = opts.fromYmd?.trim() || null;
     const toYmd = opts.toYmd?.trim() || null;
     const resolveEquipmentName =
-      opts.resolveEquipmentName ?? toBillingTrackableFullName;
+      opts.resolveEquipmentName ??
+      (String(opts.station ?? opts.lookupStation ?? '').trim().toUpperCase() === 'DEL'
+        ? resolveDelhiScheduledEquipmentName
+        : toBillingTrackableFullName);
     const onlySerials =
       opts.onlySerials && opts.onlySerials.length > 0 ? new Set(opts.onlySerials) : null;
     const dedupeLines = !!opts.dedupeLines;
@@ -396,9 +402,14 @@ export class ScheduledEquipmentImportService {
           ]);
         }
 
+        const preserveWritten =
+          String(opts.station ?? opts.lookupStation ?? '').trim().toUpperCase() === 'DEL';
         await this.fhrCollectionService.upsertMerge(
           serial,
-          { equipmentDetails: finalItems },
+          {
+            equipmentDetails: finalItems,
+            preserveWrittenEquipmentNames: preserveWritten,
+          },
           'Scheduled equipment Excel seed',
           existing ? lookupScope : insertScope,
         );

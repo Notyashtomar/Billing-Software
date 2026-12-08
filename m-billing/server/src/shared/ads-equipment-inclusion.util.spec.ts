@@ -9,6 +9,7 @@ import {
   contractBillsBmeEquipment,
   isBmeAdsEquipmentLabel,
   isWchrSCombinedAdsService,
+  wheelchairWritingGroup,
   cumulativeMonthlyFreeUnits,
   resolveAdsPricingFromContractRule,
 } from './ads-equipment-inclusion.util';
@@ -43,6 +44,12 @@ describe('ads-equipment-inclusion.util', () => {
     expect(isWchrSCombinedAdsService('Wheel Chair - WCHC')).toBe(false);
     expect(adsEquipmentLabelsMatch('WCHR', 'WCHS')).toBe(true);
     expect(adsEquipmentLabelsMatch('WCHR', 'WCHC')).toBe(false);
+    expect(adsEquipmentLabelsMatch('Wheel Chair-WCHR/WCHC/WCHS', 'WCHR')).toBe(true);
+    expect(adsEquipmentLabelsMatch('Wheel Chair-WCHR/WCHC/WCHS', 'Wheel Chair - WCHS')).toBe(true);
+    expect(adsEquipmentLabelsMatch('Wheel Chair-WCHR/WCHC/WCHS', 'WCHC')).toBe(true);
+    expect(wheelchairWritingGroup('Wheel Chair - WCHC')).toBe('wchc');
+    expect(wheelchairWritingGroup('Wheel Chair - WCHR/S')).toBe('wchr/s');
+    expect(wheelchairWritingGroup('Wheel Chair-WCHR/WCHC/WCHS')).toBe('combined');
     expect(adsWheelchairSubtype('Wheel Chair - WCHR', 'Wheel Chair - WCHR/S')).toBe('WCHR');
     expect(adsWheelchairSubtype('WCHS')).toBe('WCHS');
     expect(adsWheelchairSubtype('WCHR', 'WCHS')).toBe('BOTH');
@@ -189,6 +196,31 @@ describe('ads-equipment-inclusion.util', () => {
     expect(onContract.matched).toBe(true);
     expect(onContract.unitPrice).toBe(100);
     expect(notOnContract.matched).toBe(false);
+  });
+
+  it('bills a type added on the contract Aircraft tab even when the rule still lists the old type', () => {
+    const priced = resolveAdsPricingFromContractRule(
+      {
+        adsBillingEnabled: true,
+        aircraftTypes: ['A320', 'B777'],
+        adsEquipmentRules: [
+          {
+            serviceCode: 'GPU',
+            includedForAds: true,
+            unitPriceINR: 100,
+            uom: 'Per Hour',
+            aircraftTypes: ['A320'],
+          },
+        ],
+      },
+      {
+        particular: 'GPU',
+        aircraftType: 'B777-300',
+        billingCurrency: 'INR',
+      },
+    );
+    expect(priced.matched).toBe(true);
+    expect(priced.unitPrice).toBe(100);
   });
 
   it('applies an A320 contract rule to an A320-200 flight', () => {
@@ -579,6 +611,63 @@ describe('ads-equipment-inclusion.util', () => {
       },
     );
     expect(wide.matched).toBe(false);
+  });
+
+  it('does not price every ground power unit from one physical GPU set', () => {
+    const contract = {
+      adsBillingEnabled: true,
+      adsEquipmentRules: [
+        {
+          serviceCode: 'GPU 140 KVA AC/DC MAK - 1',
+          includedForAds: true,
+          alwaysChargeable: true,
+          unitPriceINR: 7429,
+          uom: 'Per Hour',
+        },
+        {
+          serviceCode: 'GPU',
+          includedForAds: true,
+          alwaysChargeable: true,
+          unitPriceINR: 7429,
+          uom: 'Per Hour',
+        },
+      ],
+    };
+    const routine = resolveAdsPricingFromContractRule(contract, {
+      equipmentName: 'Ground Power Unit - Narrow Body',
+      particular: 'Ground Power Unit - Narrow Body',
+      aircraftType: 'A380-800',
+      billingCurrency: 'INR',
+    });
+    expect(routine.serviceCode).toBe('GPU');
+    expect(routine.unitPrice).toBe(7429);
+
+    const sameSet = resolveAdsPricingFromContractRule(
+      {
+        adsBillingEnabled: true,
+        adsEquipmentRules: [contract.adsEquipmentRules[0]],
+      },
+      {
+        equipmentName: 'GPU 140 KVA AC/DC MAK - 1',
+        aircraftType: 'A380-800',
+        billingCurrency: 'INR',
+      },
+    );
+    expect(sameSet.matched).toBe(true);
+    expect(sameSet.unitPrice).toBe(7429);
+
+    const notTheSet = resolveAdsPricingFromContractRule(
+      {
+        adsBillingEnabled: true,
+        adsEquipmentRules: [contract.adsEquipmentRules[0]],
+      },
+      {
+        equipmentName: 'Ground Power Unit - Narrow Body',
+        aircraftType: 'A380-800',
+        billingCurrency: 'INR',
+      },
+    );
+    expect(notTheSet.matched).toBe(false);
   });
 
   it('recognises BME equipment labels and keeps the toggle off unless explicitly true', () => {

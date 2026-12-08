@@ -929,6 +929,7 @@ function renderHeaderGrid(doc: PDFKit.PDFDocument, input: InvoicePdfInput, start
   const msmeTextY = headerFieldTextY(doc, msmeY, msmeRowH, msmeText, leftW - CELL_PAD * 2, { size: 7 });
   doc.font('Times-Roman').fontSize(invFs(7)).fillColor('#000');
   doc.text(msmeText, x + CELL_PAD, msmeTextY, { width: leftW - CELL_PAD * 2, lineGap: 0, lineBreak: false });
+  const leftBottom = msmeY + msmeRowH;
 
   let rightY = y;
   for (let i = 0; i < topRightMetaRows.length; i++) {
@@ -988,7 +989,7 @@ function renderHeaderGrid(doc: PDFKit.PDFDocument, input: InvoicePdfInput, start
     );
   }
 
-  return rightY;
+  return Math.max(rightY, leftBottom);
 }
 
 const INR_USD_COL_WEIGHTS = [22, 108, 28, 32, 44, 34, 46, 50, 40, 56] as const;

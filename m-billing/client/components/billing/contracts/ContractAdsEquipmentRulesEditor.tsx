@@ -96,6 +96,30 @@ function focMenuLabel(rule: BillingContractAdsEquipmentRule): string {
   return `FOC ${rule.freePerFlight ?? 0}`;
 }
 
+/** Separate WCHC does not share a free count with a separate WCHR/S row. */
+export function wheelchairFocGroup(
+  code: string | undefined | null,
+): 'combined' | 'wchc' | 'wchr-s' | '' {
+  if (!isWheelchairAdsService(code)) return '';
+  const raw = String(code ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const compact = raw.replace(/\s+/g, '');
+  const hasC = compact.includes('WCHC') || /\bWHEEL\s*CHAIR\s*C\b/.test(raw);
+  const hasRs =
+    compact.includes('WCHRS') ||
+    compact.includes('WCHR') ||
+    compact.includes('WCHS') ||
+    /\bWHEEL\s*CHAIR\s*[RS]\b/.test(raw);
+  if (hasC && hasRs) return 'combined';
+  if (hasC) return 'wchc';
+  return 'wchr-s';
+}
+
 export function isWheelchairAdsService(code: string | undefined | null): boolean {
   const raw = String(code ?? '')
     .trim()
@@ -621,10 +645,11 @@ export function ContractAdsEquipmentRulesEditor({
   };
 
   const setCumulativeMonthly = (serviceCode: string, cumulative: boolean) => {
-    if (isWheelchairAdsService(serviceCode)) {
+    const chairGroup = wheelchairFocGroup(serviceCode);
+    if (chairGroup) {
       emitRules(
         displayRules.map((rule) =>
-          isWheelchairAdsService(rule.serviceCode)
+          wheelchairFocGroup(rule.serviceCode) === chairGroup
             ? { ...rule, cumulativeMonthlyBasis: cumulative }
             : rule,
         ),
@@ -645,10 +670,17 @@ export function ContractAdsEquipmentRulesEditor({
     emitRules(displayRules.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   };
 
-  const updateWheelchairFoc = (patch: Partial<BillingContractAdsEquipmentRule>) => {
+  const updateWheelchairFoc = (
+    index: number,
+    patch: Partial<BillingContractAdsEquipmentRule>,
+  ) => {
+    const group = wheelchairFocGroup(displayRules[index]?.serviceCode);
     emitRules(
-      displayRules.map((row) =>
-        isWheelchairAdsService(row.serviceCode) ? { ...row, ...patch } : row,
+      displayRules.map((row, rowIndex) =>
+        rowIndex === index ||
+        (group !== '' && wheelchairFocGroup(row.serviceCode) === group)
+          ? { ...row, ...patch }
+          : row,
       ),
     );
   };
@@ -727,8 +759,10 @@ export function ContractAdsEquipmentRulesEditor({
     }
     setDuplicateError('');
     const wheelchair = isWheelchairAdsService(serviceCode);
+    const chairGroup = wheelchairFocGroup(serviceCode);
     const shared = displayRules.find(
-      (row, rowIndex) => rowIndex !== index && isWheelchairAdsService(row.serviceCode),
+      (row, rowIndex) =>
+        rowIndex !== index && wheelchairFocGroup(row.serviceCode) === chairGroup && chairGroup !== '',
     );
     const wheelchairPatch = wheelchair
       ? {
@@ -1004,7 +1038,7 @@ export function ContractAdsEquipmentRulesEditor({
                                 disabled={freeDisabled}
                                 onChange={(e) => {
                                   const freePerFlightNb = parseFreeCount(e.target.value);
-                                  updateWheelchairFoc({
+                                  updateWheelchairFoc(index, {
                                     freePerFlightNb,
                                     freePerFlight:
                                       freePerFlightNb ?? rule.freePerFlightWb ?? 0,
@@ -1025,7 +1059,7 @@ export function ContractAdsEquipmentRulesEditor({
                                 disabled={freeDisabled}
                                 onChange={(e) => {
                                   const freePerFlightWb = parseFreeCount(e.target.value);
-                                  updateWheelchairFoc({
+                                  updateWheelchairFoc(index, {
                                     freePerFlightWb,
                                     freePerFlight:
                                       rule.freePerFlightNb ?? freePerFlightWb ?? 0,
@@ -1037,7 +1071,11 @@ export function ContractAdsEquipmentRulesEditor({
                               />
                             </label>
                             <p className="text-[10px] leading-4 text-gray-500">
-                              Shared by WCHR, WCHS and WCHC. Each type keeps its own price.
+                              {wheelchairFocGroup(rule.serviceCode) === 'combined'
+                                ? 'Shared by WCHR, WCHS and WCHC. Each type keeps its own price.'
+                                : wheelchairFocGroup(rule.serviceCode) === 'wchc'
+                                  ? 'WCHC keeps its own free count.'
+                                  : 'WCHR and WCHS share this free count.'}
                             </p>
                           </div>
                         ) : (
@@ -1050,7 +1088,7 @@ export function ContractAdsEquipmentRulesEditor({
                             onChange={(e) => {
                               const freePerFlight = parseFreeCount(e.target.value);
                               if (wheelchair) {
-                                updateWheelchairFoc({ freePerFlight });
+                                updateWheelchairFoc(index, { freePerFlight });
                                 return;
                               }
                               updateRule(index, { freePerFlight });

@@ -1806,26 +1806,6 @@ export class BillingInvoiceDraftsService {
             currencyFactor: factor,
           },
         );
-
-        const refreshedHeader = await this.getHeaderDoc(ctx, id);
-        refreshedHeader.currencyFactor = factor;
-        if (
-          shouldApplyUsdRoeToLineAmounts(
-            refreshedHeader.currencyCode,
-            refreshedHeader.invoiceCategory,
-            records,
-          )
-        ) {
-          await this.applyUsdFactorToLineAmounts(ctx, refreshedHeader, factor);
-        }
-        await this.recalculateHeader(refreshedHeader, ctx);
-        await this.audit(ctx, refreshedHeader._id, 'updated', actor, {
-          refreshRates: true,
-          rebuiltFromPreparation: true,
-          previousCurrencyFactor: previousFactor,
-          currencyFactor: factor,
-          source: 'invoice-detail-refresh-rates-button',
-        });
         return this.findOne(ctx, id);
       }
     }
@@ -2201,6 +2181,8 @@ export class BillingInvoiceDraftsService {
       placeOfSupply: dto.placeOfSupply?.trim() || undefined,
       serviceStation: dto.serviceStation?.trim() || undefined,
       serviceTableTitle: dto.serviceTableTitle?.trim() || undefined,
+      billToMsme: dto.billToMsme?.trim().toUpperCase() || undefined,
+      companyMsme: dto.companyMsme?.trim().toUpperCase() || undefined,
       updatedAt: new Date().toISOString(),
       updatedBy: actor.userName,
     };
@@ -3678,17 +3660,11 @@ export class BillingInvoiceDraftsService {
       });
       await this.recalculateHeader(header, ctx, sessionOpts);
 
-      // Keep linked prep as invoiced so open drafts remain refreshable from
-      // live ops + masters. Hard delete happens on final PDF generate / orphan purge.
-      await this.preparationModel.updateMany(
-        { _id: { $in: composed.preparationRecordIds } },
-        {
-          $set: {
-            status: 'invoiced',
-            invoiceDraftId: header._id,
-          },
-        },
-        { session: sessionOpts.session },
+      await this.stampPreparationOnDraft(
+        composed.preparationRecordIds,
+        header._id,
+        records,
+        sessionOpts,
       );
       await this.audit(ctx, header._id, 'updated', actor, auditMeta, sessionOpts);
     };
@@ -3701,6 +3677,36 @@ export class BillingInvoiceDraftsService {
     await withBillingTransaction(this.connection, async (session, afterCommit) => {
       await run({ session, afterCommit });
     });
+  }
+
+  /**
+   * Mark preparation rows invoiced on this draft. Rows already stamped are
+   * left alone so regenerate does not write the same update again.
+   */
+  private async stampPreparationOnDraft(
+    preparationRecordIds: Types.ObjectId[],
+    draftId: Types.ObjectId,
+    records: BillingPreparationRecordDocument[],
+    sessionOpts: BillingSessionOptions,
+  ) {
+    const linked = new Set(
+      records
+        .filter(
+          (row) =>
+            row.status === 'invoiced' &&
+            String(row.invoiceDraftId ?? '') === String(draftId),
+        )
+        .map((row) => String(row._id)),
+    );
+    const pending = preparationRecordIds.filter((id) => !linked.has(String(id)));
+    const chunkSize = 100;
+    for (let offset = 0; offset < pending.length; offset += chunkSize) {
+      await this.preparationModel.updateMany(
+        { _id: { $in: pending.slice(offset, offset + chunkSize) } },
+        { $set: { status: 'invoiced', invoiceDraftId: draftId } },
+        { session: sessionOpts.session },
+      );
+    }
   }
 
   /**
@@ -3872,10 +3878,11 @@ export class BillingInvoiceDraftsService {
             );
           }
           await this.recalculateHeader(created, ctx, sessionOpts);
-          await this.preparationModel.updateMany(
-            { _id: { $in: composed.preparationRecordIds } },
-            { $set: { status: 'invoiced', invoiceDraftId: created._id } },
-            { session },
+          await this.stampPreparationOnDraft(
+            composed.preparationRecordIds,
+            created._id,
+            [],
+            sessionOpts,
           );
           await this.audit(ctx, created._id, 'created', refreshActor, {
             splitFromDraftId: String(header._id),

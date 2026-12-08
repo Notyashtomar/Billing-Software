@@ -319,6 +319,57 @@ function bestTokenMatchLength(flightAircraft: string, tokens: string[]): number 
   return max;
 }
 
+/** The flight type is one of the types currently selected on the contract Aircraft tab. */
+export function flightListedOnContractAircraft(
+  flightAircraft: string,
+  contractAircraft: string[] | null | undefined,
+): boolean {
+  const flight = flightAircraft.trim();
+  if (!flight) return false;
+  return (contractAircraft ?? []).some((token) => {
+    const listed = String(token ?? '').trim();
+    if (!listed) return false;
+    return (
+      aircraftTokenMatchesFlight(flight, listed) ||
+      aircraftTokenMatchesFlight(listed, flight)
+    );
+  });
+}
+
+function cardListPriceKey(card: object): string {
+  const row = card as {
+    price?: number | null;
+    unitPriceINR?: number | null;
+    unitPriceUSD?: number | null;
+  };
+  const prices = [row.price, row.unitPriceINR, row.unitPriceUSD]
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value) && value > 0);
+  return prices.join('|');
+}
+
+/**
+ * A type just added on the Aircraft tab has no card of its own yet.
+ * Use another card on that same contract when every listed type shares one price.
+ * Different prices stay on their own types.
+ */
+export function selectSamePriceCardsForListedAircraft<T extends RateCardAircraftShape>(
+  candidates: T[],
+  flightAircraft: string,
+  contractAircraft: string[] | null | undefined,
+): T[] {
+  if (!flightListedOnContractAircraft(flightAircraft, contractAircraft)) return [];
+  const listed = candidates.filter((card) => {
+    const tokens = rateCardAircraftTokens(card);
+    if (tokens.length === 0) return true;
+    return tokens.some((token) => flightListedOnContractAircraft(token, contractAircraft));
+  });
+  if (listed.length === 0) return [];
+  const prices = new Set(listed.map((card) => cardListPriceKey(card)).filter(Boolean));
+  if (prices.size !== 1) return [];
+  return listed;
+}
+
 export function pickBestRateCardForFlight<
   T extends RateCardAircraftShape & { validFrom?: Date | string; updatedAt?: Date | string },
 >(
@@ -326,6 +377,7 @@ export function pickBestRateCardForFlight<
   flightAircraft: string,
   categoryOfFlight: string,
   icaoOf?: (aircraftType: string) => string | null,
+  contractAircraft?: string[] | null,
 ): T | null {
   const flight = flightAircraft.trim();
   let matching = candidates.filter(
@@ -356,6 +408,14 @@ export function pickBestRateCardForFlight<
         if (rank !== 0) return rank;
         return String(b.validFrom).localeCompare(String(a.validFrom));
       })[0];
+    }
+    const listed = selectSamePriceCardsForListedAircraft(
+      categoryOnly,
+      flight,
+      contractAircraft,
+    );
+    if (listed.length > 0) {
+      return listed.sort((a, b) => String(b.validFrom ?? '').localeCompare(String(a.validFrom ?? '')))[0];
     }
     return null;
   }

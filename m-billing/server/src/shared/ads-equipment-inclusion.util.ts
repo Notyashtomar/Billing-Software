@@ -93,6 +93,18 @@ function gpuKvTag(value: string): string | null {
   return match?.[1] ?? null;
 }
 
+/**
+ * One physical set, such as "GPU 140 KVA AC/DC MAK - 1" or "GPU-2".
+ * It is not a name form of every ground power unit.
+ */
+function isSpecificEquipmentUnit(value: string): boolean {
+  const text = normalizeToken(value);
+  if (!text) return false;
+  if (/\bMAK\b|\bTLD\b/.test(text)) return true;
+  if (/\bGPU\s*-?\s*\d+\b/.test(text)) return true;
+  return false;
+}
+
 export const ADS_WCHR_S_PARTICULAR = 'Wheel Chair - WCHR/S';
 export const ADS_WCHR_PARTICULAR = 'Wheel Chair - WCHR';
 export const ADS_WCHS_PARTICULAR = 'Wheel Chair - WCHS';
@@ -148,6 +160,45 @@ export function adsWheelchairChargedParticular(flags: {
   if (flags.wchr) return ADS_WCHR_PARTICULAR;
   if (flags.wchs) return ADS_WCHS_PARTICULAR;
   return null;
+}
+
+/**
+ * How a contract wheelchair name is written.
+ * `combined` is one label that names C together with R or S.
+ * Separate WCHC and WCHR/S labels stay in their own groups.
+ */
+export function wheelchairWritingGroup(
+  ...values: unknown[]
+): 'combined' | 'wchc' | 'wchr/s' | '' {
+  let hasC = false;
+  let hasRs = false;
+  let any = false;
+  for (const value of values) {
+    const raw = normalizeToken(value);
+    if (!raw) continue;
+    const compact = compactToken(raw);
+    const c = compact.includes('WCHC') || /\bWHEEL\s*CHAIR\s*C\b/.test(raw);
+    const rs =
+      compact.includes('WCHRS') ||
+      compact.includes('WCHR') ||
+      compact.includes('WCHS') ||
+      /\bWHEEL\s*CHAIR\s*[RS]\b/.test(raw);
+    if (
+      c ||
+      rs ||
+      compact === 'WCH' ||
+      raw.includes('WHEEL CHAIR') ||
+      raw.includes('WHEELCHAIR')
+    ) {
+      any = true;
+    }
+    if (c) hasC = true;
+    if (rs) hasRs = true;
+  }
+  if (!any) return '';
+  if (hasC && hasRs) return 'combined';
+  if (hasC) return 'wchc';
+  return 'wchr/s';
 }
 
 /** WCHR and WCHS bill as one unit. WCHC stays separate. */
@@ -295,7 +346,36 @@ function bodyTag(value: string): 'NB' | 'WB' | '' {
   return '';
 }
 
+/** Types named by a wheelchair label. A combined WCHR/WCHC/WCHS name covers all three. */
+function wheelchairCoveredFamilies(value: string): Set<'WCHR/S' | 'WCHC'> {
+  const raw = normalizeToken(value);
+  const compact = compactToken(raw);
+  const families = new Set<'WCHR/S' | 'WCHC'>();
+  if (!compact) return families;
+  if (compact.includes('WCHC') || /\bWHEEL\s*CHAIR\s*C\b/.test(raw)) families.add('WCHC');
+  if (
+    compact.includes('WCHRS') ||
+    compact.includes('WCHR') ||
+    compact.includes('WCHS') ||
+    /\bWHEEL\s*CHAIR\s*[RS]\b/.test(raw)
+  ) {
+    families.add('WCHR/S');
+  }
+  return families;
+}
+
 function equipmentFamilyMatches(a: string, b: string): boolean {
+  const chairsA = wheelchairCoveredFamilies(a);
+  const chairsB = wheelchairCoveredFamilies(b);
+  if (chairsA.size > 0 && chairsB.size > 0) {
+    for (const key of chairsA) {
+      if (chairsB.has(key)) return true;
+    }
+    return false;
+  }
+  if (isSpecificEquipmentUnit(a) || isSpecificEquipmentUnit(b)) {
+    return tokensMatch(normalizeToken(a), normalizeToken(b));
+  }
   const bodyA = bodyTag(a);
   const bodyB = bodyTag(b);
   if (bodyA && bodyB && bodyA !== bodyB) return false;
@@ -319,12 +399,20 @@ function equipmentFamilyMatches(a: string, b: string): boolean {
 }
 
 function ruleAircraftTypes(
-  _rule: AdsEquipmentInclusionRule,
+  rule: AdsEquipmentInclusionRule,
   contractAircraft: string[],
 ): string[] {
-  // Flight aircraft is taken from the contract aircraft page only.
-  // A per-rule aircraft list cannot add types that are not on the contract.
-  return sanitizeContractAircraftTypes(contractAircraft);
+  // The contract Aircraft tab is the live list. Regenerate reads it from the
+  // saved contract, so a type added there is billed without waiting for each
+  // ADS row to be edited. A row's own list is used only when the tab is empty.
+  const fromContract = sanitizeContractAircraftTypes(contractAircraft);
+  if (fromContract.length > 0) return fromContract;
+  const fromRule = sanitizeContractAircraftTypes(rule.aircraftTypes ?? []);
+  if (fromRule.length > 0) return fromRule;
+  if (rule.aircraftType?.trim()) {
+    return sanitizeContractAircraftTypes([rule.aircraftType]);
+  }
+  return [];
 }
 
 function billingFullNameMatches(a: string, b: string): boolean {
@@ -597,6 +685,8 @@ function findMatchingAdsRules(
     particular?: string;
     equipmentName?: string;
     aircraftType?: string;
+    /** Other writings of this equipment from Equipment Master. */
+    aliasNames?: string[];
     /** Ignored — ADS lines follow contract priceValidFrom / priceValidTo. */
     effectiveMonth?: string;
   },
@@ -621,6 +711,7 @@ function findMatchingAdsRules(
     codeAgrees ? serviceCode : '',
     particular,
     equipmentName,
+    ...(opts.aliasNames ?? []),
   ].filter((v) => v.trim());
   const aircraftType = String(opts.aircraftType ?? '');
 
@@ -662,7 +753,7 @@ function preferAdsRulesForFlightCategory(
 
 /**
  * Match contract ADS equipment rules for a usage row (airline × validity contract).
- * The flight aircraft must be one of the aircraft on that clauses-tab row.
+ * The flight aircraft must be on the contract Aircraft tab.
  * A row that names its own aircraft wins over a row that applies to every aircraft.
  */
 export function matchAdsEquipmentContractRule(
@@ -672,6 +763,7 @@ export function matchAdsEquipmentContractRule(
     particular?: string;
     equipmentName?: string;
     aircraftType?: string;
+    aliasNames?: string[];
     effectiveMonth?: string;
     /** Flight category. Departure sector is used when the label is split. */
     flightCategory?: string;
@@ -781,6 +873,7 @@ export function resolveAdsPricingFromContractRule(
     aircraftBody?: string;
     flightCategory?: string;
     billingCurrency?: 'INR' | 'USD' | string;
+    aliasNames?: string[];
     effectiveMonth?: string;
   },
 ): AdsContractRulePricing {
@@ -856,13 +949,16 @@ export function resolveAdsPricingFromContractRule(
     uom,
     remarks: String(rule.remarks ?? ''),
     annualIncreaseApplied: rule.annualIncreaseApplied ?? undefined,
-    serviceCode: isWchrSCombinedAdsService(
-      rule.serviceCode,
-      opts.serviceCode,
-      opts.particular,
-      opts.equipmentName,
-    )
-      ? ADS_WCHR_S_PARTICULAR
-      : String(rule.serviceCode ?? opts.serviceCode ?? '').trim(),
+    serviceCode:
+      wheelchairWritingGroup(rule.serviceCode) === 'combined'
+        ? String(rule.serviceCode ?? '').trim()
+        : isWchrSCombinedAdsService(
+            rule.serviceCode,
+            opts.serviceCode,
+            opts.particular,
+            opts.equipmentName,
+          )
+          ? ADS_WCHR_S_PARTICULAR
+          : String(rule.serviceCode ?? opts.serviceCode ?? '').trim(),
   };
 }

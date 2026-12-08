@@ -1482,6 +1482,8 @@ export class BillingInvoiceHeader {
     placeOfSupply?: string;
     serviceStation?: string;
     serviceTableTitle?: string;
+    billToMsme?: string;
+    companyMsme?: string;
     updatedAt?: string;
     updatedBy?: string;
   };

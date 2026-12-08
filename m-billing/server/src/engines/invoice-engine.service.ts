@@ -59,6 +59,7 @@ import {
   isBmeAdsEquipmentLabel,
   isWchrSCombinedAdsService,
   isWheelchairAdsServiceCode,
+  wheelchairWritingGroup,
   resolveAdsPricingFromContractRule,
   type AdsEquipmentInclusionContract,
   type AdsEquipmentInclusionRule,
@@ -69,6 +70,7 @@ import { preparationInvoiceCategory } from '../common/billing-invoice-period.uti
 import {
   isAdditionalBhsFlight,
 } from '../utils/bhs-package-price.util';
+import { toBillingTrackableFullName } from 'src/common/billing-trackable-equipment-name';
 import {
   capTurnaroundCrewCoachUsedUnits,
   computeAdsUsedUnits,
@@ -1098,13 +1100,17 @@ export class InvoiceEngineService {
         seenEngagements.add(engagementKey);
       }
       const dateKey = adsUseDateKey(rec, snap);
-      // Wheelchairs of every category draw from one monthly pool.
+      // A name that lists R, S and C together shares one monthly pool.
+      // A separate WCHC row does not draw from the WCHR/S pool.
+      const chairWriting = wheelchairWritingGroup(liveAds.serviceCode);
       const poolKey =
         conditions.monthlyFreePool == null
           ? ''
-          : isWheelchairAdsServiceCode(liveAds.serviceCode, particular, equipmentName)
+          : chairWriting === 'combined'
             ? 'wheelchair'
-            : String(liveAds.serviceCode ?? particular).trim().toLowerCase();
+            : chairWriting
+              ? chairWriting
+              : String(liveAds.serviceCode ?? particular).trim().toLowerCase();
       // A rule with no price still uses up the monthly free pool.
       let poolOnly = false;
       // Not on the contract, but the contract charges unlisted equipment at the
@@ -1126,7 +1132,9 @@ export class InvoiceEngineService {
         continue;
       }
 
-      if (liveAds.matched && liveAds.uom) {
+      const pricedFromRateCard =
+        pricingBasis === 'rate_card' && !(liveAds.unitPrice != null && liveAds.unitPrice > 0);
+      if (liveAds.matched && liveAds.uom && !pricedFromRateCard) {
         uom = String(liveAds.uom).trim() || uom;
       }
       const remarksText = String(snap.remarks ?? snap.Remarks ?? '').trim();
@@ -1309,7 +1317,9 @@ export class InvoiceEngineService {
         billedUnitPrice,
         equipmentServiceCode,
         pricingBasis,
-        flightKey,
+        flightKey: combinedWheelchair
+          ? (adsWheelchairTurnaroundKey(rec, snap) ?? flightKey)
+          : flightKey,
         equipmentKey: combinedWheelchair
           ? `wchr/s|${uom.toLowerCase()}`
           : `${equipmentServiceCode.toLowerCase()}|${uom.toLowerCase()}|${billedUnitPrice}|${
@@ -1394,12 +1404,23 @@ export class InvoiceEngineService {
       const chargePercent = 0;
       const concessionAppliedToUnitPrice = false;
       const effectiveUnitPrice = round2(head.billedUnitPrice);
-      const wheelCooling = /wheel\s*br(?:ake|eak)\s*cooling/i.test(head.particular);
-      const key = `${head.particular.toLowerCase()}|${wheelCooling ? '' : head.aircraftType.toLowerCase()}|${head.billedUnitPrice}|${head.uom}|${chargePercent}|${head.feeConcessionPercent}|${concessionAppliedToUnitPrice ? 'unit' : 'header'}`;
+      const gseNames = [
+        ...new Set(rows.map((row) => gseEquipmentName(row)).filter(Boolean)),
+      ];
+      const standbySuffix = head.particular.match(/ \[\d+% stand by charged\]$/)?.[0] ?? '';
+      // Wheelchairs keep their combined line. Every other particular is the
+      // flight equipment name, expanded from a short code (GPU(BME), GPU-140KV)
+      // to the full billing name. This applies to every airline.
+      const lineParticular =
+        !rows.some((row) => row.wheelchairKind) && gseNames.length === 1
+          ? `${gseNames[0]}${standbySuffix}`
+          : invoiceEquipmentDisplayName(head.particular);
+      const wheelCooling = /wheel\s*br(?:ake|eak)\s*cooling/i.test(lineParticular);
+      const key = `${lineParticular.toLowerCase()}|${wheelCooling ? '' : head.aircraftType.toLowerCase()}|${head.billedUnitPrice}|${head.uom}|${chargePercent}|${head.feeConcessionPercent}|${concessionAppliedToUnitPrice ? 'unit' : 'header'}`;
       const bucket =
         map.get(key) ??
         ({
-          particular: head.particular,
+          particular: lineParticular,
           serviceCode: 'ADS',
           equipmentServiceCode: head.equipmentServiceCode,
           aircraftType: head.aircraftType,
@@ -2371,22 +2392,16 @@ function applyCumulativeMonthlyPools(
   buckets: CumulativePoolBucket[],
   census: AirlineFlightCensus,
 ): void {
-  const wheelchairBuckets = buckets.filter(
-    (bucket) =>
-      bucket.cumulativeMonthly &&
-      bucket.cumulativeRule &&
-      isWheelchairAdsServiceCode(bucket.equipmentServiceCode),
-  );
-  const wheelchairFoc = wheelchairBuckets.map((bucket) => bucket.cumulativeRule?.freePerFlight ?? 0);
-  const wheelchairsShareFoc =
-    wheelchairFoc.length > 1 && wheelchairFoc.every((value) => value === wheelchairFoc[0]);
   const groups = new Map<string, CumulativePoolBucket[]>();
   for (const bucket of buckets) {
     if (!bucket.cumulativeMonthly || !bucket.cumulativeRule) continue;
+    const writing = wheelchairWritingGroup(bucket.equipmentServiceCode);
     const key =
-      wheelchairsShareFoc && isWheelchairAdsServiceCode(bucket.equipmentServiceCode)
+      writing === 'combined'
         ? 'wheelchair'
-        : bucket.equipmentServiceCode.trim().toLowerCase();
+        : writing
+          ? writing
+          : bucket.equipmentServiceCode.trim().toLowerCase();
     const list = groups.get(key);
     if (list) list.push(bucket);
     else groups.set(key, [bucket]);
@@ -2416,9 +2431,9 @@ function applyCumulativeMonthlyPools(
 }
 
 /**
- * When every wheelchair type on a flight has the same FOC, that many chairs
- * are free in total. WCHR, WCHS and WCHC draw from the one count. Each type
- * is still charged at its own price after the free count is used.
+ * WCHR and WCHS draw from one WCHR/S free count on the turnaround.
+ * A separately written WCHC keeps its own allowance.
+ * 5 WCHR and 9 WCHS with 6 free charges 8.
  */
 function applySharedWheelchairAllowance(
   rows: Array<{
@@ -2440,10 +2455,14 @@ function applySharedWheelchairAllowance(
     else byFlight.set(row.flightKey, [row]);
   }
   for (const list of byFlight.values()) {
-    const foc = list[0]?.effectiveFree ?? 0;
-    if (!list.every((row) => row.effectiveFree === foc)) continue;
-    let remaining = foc;
-    for (const row of list) {
+    const wchrS = list.filter((row) =>
+      isWchrSCombinedAdsService(row.particular, row.equipmentServiceCode) &&
+      wheelchairWritingGroup(row.equipmentServiceCode, row.particular) !== 'combined',
+    );
+    const wchrSFoc = wchrS.reduce((max, row) => Math.max(max, row.effectiveFree), 0);
+    if (wchrS.length === 0) continue;
+    let remaining = wchrSFoc;
+    for (const row of wchrS) {
       const free = Math.min(row.used, remaining);
       remaining -= free;
       row.sharedFree = free;
@@ -2558,6 +2577,50 @@ function adsSameEngagementKey(
   const name = equipmentName.trim().replace(/\s+/g, ' ').toUpperCase();
   if (!name) return null;
   return `${flightKey}\u001f${name}\u001f${from}\u001f${to}\u001f${remarks}`;
+}
+
+/**
+ * Arrival and departure rows of one turnaround share the WCHR/S free count.
+ * Falls back to the serial when the flight number or date is missing.
+ */
+function adsWheelchairTurnaroundKey(
+  rec: BillingPreparationRecordDocument,
+  snap: Record<string, unknown>,
+): string | null {
+  const ref = (rec.sourceRef ?? {}) as Record<string, unknown>;
+  const flight = String(
+    ref.flightNo ?? snap.flightNo ?? snap.flightNoEquipmentNo ?? '',
+  ).trim();
+  // A turnaround is stored as "AY121/AY122". A single flight number stays on its serial.
+  if (!flight.includes('/')) return null;
+  const date = String(
+    snap.billingDateYmd ?? snap.atdDate ?? snap.staDate ?? snap.ATADate ?? '',
+  ).trim();
+  const day = date.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? '';
+  if (!day) return null;
+  return `t:${flight.toUpperCase()}|${day}`;
+}
+
+/** Short equipment codes print as their full billing name. A full name stays as it is. */
+function invoiceEquipmentDisplayName(raw: string): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  const standby = text.match(/ \[\d+% stand by charged\]$/)?.[0] ?? '';
+  const base = standby ? text.slice(0, -standby.length).trim() : text;
+  if (!base) return text;
+  const kind = isAdsManpowerLabel(base) ? 'manpower' : 'equipment';
+  const full = toBillingTrackableFullName(base, kind).trim();
+  return `${full || base}${standby}`;
+}
+
+/** Flight equipment name shown on the invoice, in full form. */
+function gseEquipmentName(row: {
+  rec: { operationalSnapshot?: unknown };
+  particular: string;
+}): string {
+  const snap = (row.rec.operationalSnapshot ?? {}) as Record<string, unknown>;
+  const name = String(snap.equipment_name ?? snap.equipment ?? '').trim();
+  return invoiceEquipmentDisplayName(name || row.particular);
 }
 
 /** One FHR flight. Several equipment lines on that flight share one free allowance. */

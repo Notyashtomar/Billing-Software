@@ -9,6 +9,8 @@ type CustomerMaster = {
   name?: string;
   address?: string;
   gstRegistrationNo?: string;
+  msmeNumber?: string;
+  msmeRegistrationNo?: string;
 };
 
 type StandardLine = {
@@ -104,6 +106,13 @@ export function DraftCustomBillForm({
   const [billToStateCode, setBillToStateCode] = useState(
     overrides.billToStateCode?.trim() || gstStateFromGstin(billToGstin),
   );
+  const [billToMsme, setBillToMsme] = useState(
+    overrides.billToMsme?.trim() ||
+      customerMaster?.msmeNumber?.trim() ||
+      customerMaster?.msmeRegistrationNo?.trim() ||
+      '',
+  );
+  const [companyMsme, setCompanyMsme] = useState(overrides.companyMsme?.trim() || '');
   const [placeOfSupply, setPlaceOfSupply] = useState(overrides.placeOfSupply?.trim() || '');
   const [serviceStation, setServiceStation] = useState(
     overrides.serviceStation?.trim() || header.stationCode || '',
@@ -121,6 +130,20 @@ export function DraftCustomBillForm({
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (header.customBillOverrides?.companyMsme?.trim()) return;
+    let cancelled = false;
+    void api.getSettings().then((res) => {
+      if (cancelled) return;
+      const doc = (res as { data?: { companyLegalEntity?: { msme?: string } } }).data;
+      const msme = doc?.companyLegalEntity?.msme?.trim();
+      if (msme) setCompanyMsme(msme);
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [api, header.customBillOverrides?.companyMsme, seedKey]);
+
+  useEffect(() => {
     setBillToName(header.customerName ?? '');
     setBillToAddress(
       header.customerAddress?.trim() || customerMaster?.address?.trim() || '',
@@ -134,6 +157,13 @@ export function DraftCustomBillForm({
     setBillToStateCode(
       header.customBillOverrides?.billToStateCode?.trim() || gstStateFromGstin(gst),
     );
+    setBillToMsme(
+      header.customBillOverrides?.billToMsme?.trim() ||
+        customerMaster?.msmeNumber?.trim() ||
+        customerMaster?.msmeRegistrationNo?.trim() ||
+        '',
+    );
+    setCompanyMsme(header.customBillOverrides?.companyMsme?.trim() || '');
     setPlaceOfSupply(header.customBillOverrides?.placeOfSupply?.trim() || '');
     setServiceStation(
       header.customBillOverrides?.serviceStation?.trim() || header.stationCode || '',
@@ -198,6 +228,8 @@ export function DraftCustomBillForm({
         billToGstin: billToGstin.trim() || undefined,
         billToPan: billToPan.trim() || undefined,
         billToStateCode: billToStateCode.trim() || undefined,
+        billToMsme: billToMsme.trim().toUpperCase() || undefined,
+        companyMsme: companyMsme.trim().toUpperCase() || undefined,
         placeOfSupply: placeOfSupply.trim() || undefined,
         serviceStation: serviceStation.trim() || undefined,
         serviceTableTitle: serviceTableTitle.trim() || undefined,
@@ -262,7 +294,7 @@ export function DraftCustomBillForm({
       <section className="rounded-xl border border-gray-200 bg-white p-4">
         <h3 className="text-sm font-semibold text-gray-900">GSTIN / UIN and state</h3>
         <p className="mt-1 text-xs text-gray-500">
-          Printed below the bill-to block on the PDF (GSTIN/UIN, PAN, State Code).
+          Printed below the bill-to block on every invoice, including ADS (GSTIN/UIN, PAN, MSME, State Code).
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           <div>
@@ -290,6 +322,30 @@ export function DraftCustomBillForm({
               className={inputClass}
               value={billToPan}
               onChange={(e) => setBillToPan(e.target.value.toUpperCase())}
+            />
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="custom-bill-msme">
+              Customer MSME No.
+            </label>
+            <input
+              id="custom-bill-msme"
+              className={inputClass}
+              value={billToMsme}
+              onChange={(e) => setBillToMsme(e.target.value.toUpperCase())}
+              placeholder="UDYAM-DL-00-0000000"
+            />
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="custom-bill-company-msme">
+              Our MSME No.
+            </label>
+            <input
+              id="custom-bill-company-msme"
+              className={inputClass}
+              value={companyMsme}
+              onChange={(e) => setCompanyMsme(e.target.value.toUpperCase())}
+              placeholder="UDYAM-DL-00-0000000"
             />
           </div>
           <div>
