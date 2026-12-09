@@ -161,19 +161,30 @@ export function bakedAnnualSteps(
 }
 
 /**
- * A rate card's from-date is the first day of the price shown on that card.
- * The yearly increase starts on the card's next anniversary, and not before
- * the clause date. A card from 1 Jan 2026 therefore bills its listed price
- * through 2026 and increases from 1 Jan 2027.
+ * The clause Valid from date is the first day the increase applies.
+ * A card that starts on or after that date already holds the steps then due.
  */
 export function increaseStartForRateCard(
   clauseValidFrom: string,
-  cardValidFrom?: Date | string | null,
+  _cardValidFrom?: Date | string | null,
 ): string {
-  const card = ymd(cardValidFrom ?? undefined);
-  if (!card || !clauseValidFrom) return clauseValidFrom;
-  const anniversary = addYears(card, 1);
-  return anniversary > clauseValidFrom ? anniversary : clauseValidFrom;
+  return clauseValidFrom;
+}
+
+/**
+ * Steps already inside the saved price, so they are not applied again.
+ * A card that starts on or after the clause date holds every step due that day.
+ * An explicit baked count (the saved field or a CYI tag) is kept when it is higher.
+ */
+function stepsAlreadyInSavedPrice(
+  metric: Metric,
+  opts?: { bakedSteps?: number; cardValidFrom?: Date | string | null },
+): number {
+  const explicit = opts?.bakedSteps ?? 0;
+  const card = ymd(opts?.cardValidFrom ?? undefined);
+  const inferred =
+    card && card >= metric.validFrom ? annualSteps(metric.validFrom, metric.validTo, card) : 0;
+  return Math.max(explicit > 0 ? explicit : 0, inferred);
 }
 
 export function priceWithAnnualIncrease(
@@ -184,24 +195,20 @@ export function priceWithAnnualIncrease(
   opts?: { basePrice?: number | null; bakedSteps?: number; cardValidFrom?: Date | string | null },
 ): number {
   if (!(storedPrice > 0)) return storedPrice;
-  const metric = pickAnnualIncrease(clauses, scope);
+  // CPI raises BHS handling rates only. Equipment prices stay as saved.
+  if (scope !== 'BHS') return storedPrice;
+  const metric = pickAnnualIncrease(clauses, 'BHS');
   if (!metric) return storedPrice;
   const billing = ymd(billingDate);
-  const start = increaseStartForRateCard(metric.validFrom, opts?.cardValidFrom);
-  const steps = annualSteps(start, metric.validTo, billing);
-  if (steps <= 0) return storedPrice;
-  const delayedByCard = start !== metric.validFrom;
-  const baked = delayedByCard ? 0 : (opts?.bakedSteps ?? 0);
-  const basePrice = delayedByCard ? null : opts?.basePrice;
-  let price = storedPrice;
-  if (basePrice != null && basePrice > 0 && steps >= 1) {
-    price = roundRupee(basePrice * (1 + metric.percent / 100) ** steps);
-  } else if (baked > 0 && steps !== baked) {
-    price = roundRupee(storedPrice * (1 + metric.percent / 100) ** (steps - baked));
-  } else if (baked === 0 && steps >= 1) {
-    price = roundRupee(storedPrice * (1 + metric.percent / 100) ** steps);
-  }
-  if (steps >= 1 && metric.amount > 0) price = roundRupee(price + metric.amount);
+  const due = annualSteps(metric.validFrom, metric.validTo, billing);
+  if (due <= 0) return storedPrice;
+  const baked = stepsAlreadyInSavedPrice(metric, opts);
+  const pending = due - baked;
+  if (pending <= 0) return storedPrice;
+  const factor = 1 + metric.percent / 100;
+  const base = opts?.basePrice != null && opts.basePrice > 0 && baked === 0 ? opts.basePrice : storedPrice;
+  let price = roundRupee(base * factor ** (baked === 0 ? due : pending));
+  if (metric.amount > 0) price = roundRupee(price + metric.amount);
   return price;
 }
 
@@ -210,7 +217,7 @@ export type AnnualIncreaseExplanation = {
   label: string;
   percent: number;
   validFrom: string;
-  /** First date this card actually increases. May be later than the clause date. */
+  /** Clause Valid from. The increase applies on this date and after. */
   increaseStarts: string;
   steps: number;
   listedPrice: number;
@@ -224,17 +231,18 @@ export function explainAnnualIncrease(
   scope: AnnualPriceScope,
   opts?: { bakedSteps?: number; cardValidFrom?: Date | string | null },
 ): AnnualIncreaseExplanation | null {
-  if (!(storedPrice > 0)) return null;
-  const metric = pickAnnualIncrease(clauses, scope);
+  if (!(storedPrice > 0) || scope !== 'BHS') return null;
+  const metric = pickAnnualIncrease(clauses, 'BHS');
   if (!metric) return null;
   const billing = ymd(billingDate);
-  const increaseStarts = increaseStartForRateCard(metric.validFrom, opts?.cardValidFrom);
+  const due = annualSteps(metric.validFrom, metric.validTo, billing);
+  const pending = due - stepsAlreadyInSavedPrice(metric, opts);
   return {
     label: metric.label,
     percent: metric.percent,
     validFrom: metric.validFrom,
-    increaseStarts,
-    steps: annualSteps(increaseStarts, metric.validTo, billing),
+    increaseStarts: metric.validFrom,
+    steps: pending > 0 ? pending : due,
     listedPrice: storedPrice,
     priceAfter: priceWithAnnualIncrease(storedPrice, clauses, billingDate, scope, opts),
   };

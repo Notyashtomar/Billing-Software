@@ -897,9 +897,8 @@ export class BillingSourceEnrichmentService {
     const clauseRows = (rulesContract as { clauses?: Parameters<typeof pickAnnualIncrease>[0] } | null)
       ?.clauses;
     const annual = pickAnnualIncrease(clauseRows, 'BHS');
-    // Listed card price holds for the year that starts on the rate card's from-date.
-    // The clause increase begins on the next anniversary, so a card from 1 Jan 2026
-    // stays unchanged through 2026.
+    // The clause Valid from date is the first day the BHS rate increases.
+    // A card that starts on or after that date already holds the steps then due.
     const bhsPackagePrice =
       bhsPackagePriceRaw == null
         ? null
@@ -909,6 +908,14 @@ export class BillingSourceEnrichmentService {
               : 0,
             cardValidFrom: bhsPackage?.validFrom,
           });
+    const listedIncremental = Number(bhsPackage?.incrementalPrice);
+    const increasedIncremental =
+      listedIncremental > 0 &&
+      bhsPackagePriceRaw != null &&
+      bhsPackagePriceRaw > 0 &&
+      bhsPackagePrice != null
+        ? Math.round(listedIncremental * (bhsPackagePrice / bhsPackagePriceRaw))
+        : undefined;
 
     const unitPriceFromRateCard = unitPriceForBillingCurrency(
       rateCard,
@@ -957,9 +964,7 @@ export class BillingSourceEnrichmentService {
         ),
         pricingBasis: 'bhs_package',
         ...(explained ? { annualIncrease: explained } : { yearlyClause: false }),
-        ...(bhsPackage?.incrementalPrice != null && Number(bhsPackage.incrementalPrice) > 0
-          ? { incrementalPrice: Number(bhsPackage.incrementalPrice) }
-          : {}),
+        ...(increasedIncremental != null ? { incrementalPrice: increasedIncremental } : {}),
       };
     }
 
@@ -1132,38 +1137,14 @@ export class BillingSourceEnrichmentService {
           usedUnits = this.resolveAdsUsedUnits(input.operationalData, null, adsUom);
 
           if (rulePricing.unitPrice != null && rulePricing.unitPrice > 0) {
-            const adsAnnual = pickAnnualIncrease(clauseRows, 'ADS');
-            const adsBaked = adsAnnual
-              ? bakedAnnualSteps(
-                  {
-                    annualIncreaseApplied: rulePricing.annualIncreaseApplied,
-                    remarks: rulePricing.remarks,
-                  },
-                  adsAnnual.percent,
-                  adsAnnual.validFrom,
-                )
-              : 0;
-            unitPrice = priceWithAnnualIncrease(
-              rulePricing.unitPrice,
-              clauseRows,
-              billingDate,
-              'ADS',
-              { bakedSteps: adsBaked },
-            );
+            // CPI is a BHS handling increase. ADS equipment keeps the saved rate.
+            unitPrice = rulePricing.unitPrice;
             pricingBasis = 'rate_card';
-            const explained = explainAnnualIncrease(
-              rulePricing.unitPrice,
-              clauseRows,
-              billingDate,
-              'ADS',
-              { bakedSteps: adsBaked },
-            );
             rateOrigin = {
               listedPrice: rulePricing.unitPrice,
               priceAfterAnnual: unitPrice,
               aircraftType: aircraftType || undefined,
               pricingBasis: 'rate_card',
-              ...(explained ? { annualIncrease: explained } : {}),
             };
             // Free-of-charge is applied once per flight on the invoice, not on
             // this single FHR line. A line inside the free count still has to
@@ -1538,10 +1519,7 @@ export class BillingSourceEnrichmentService {
         unitPrice: unitPrice ?? undefined,
         currency: billingCurrency,
         incrementalFlightsActive: bhsPackage?.incrementalFlightsActive === true,
-        incrementalPrice:
-          bhsPackage?.incrementalPrice != null && Number(bhsPackage.incrementalPrice) > 0
-            ? Number(bhsPackage.incrementalPrice)
-            : undefined,
+        incrementalPrice: increasedIncremental,
         message: hasRate
           ? pricingBasis === 'ads_excluded'
             ? 'Not included for ADS on contract — not charged'

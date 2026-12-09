@@ -66,10 +66,10 @@ describe('clause annual increase', () => {
     ).toBe(20545);
     expect(
       priceWithAnnualIncrease(20545, clauses, '2027-09-15', 'ADS', { bakedSteps: 1 }),
-    ).toBe(21470);
+    ).toBe(20545);
   });
 
-  it('keeps the listed rate-card price through the card year and increases next year', () => {
+  it('keeps a price saved on the clause date and increases it a year later', () => {
     const cpi = [
       {
         clauseType: 'cpi',
@@ -79,7 +79,7 @@ describe('clause annual increase', () => {
         validFrom: '2026-01-01',
       },
     ];
-    expect(increaseStartForRateCard('2026-01-01', '2026-01-01')).toBe('2027-01-01');
+    expect(increaseStartForRateCard('2026-01-01', '2026-01-01')).toBe('2026-01-01');
     expect(
       priceWithAnnualIncrease(16032, cpi, '2026-10-15', 'BHS', {
         cardValidFrom: '2026-01-01',
@@ -124,6 +124,39 @@ describe('clause annual increase', () => {
       listedPrice: 23500,
       priceAfter: 24675,
     });
+  });
+
+  it('raises US-Bangla from the clause date and does not raise a card that already starts then', () => {
+    const clauses = [
+      {
+        clauseType: 'cpi',
+        label: 'Annual rate increase (CPI)',
+        appliesTo: ['BHS', 'ADS'],
+        percent: 5.5,
+        validFrom: '2026-10-30',
+        validTo: '2028-05-31',
+      },
+    ];
+    expect(
+      priceWithAnnualIncrease(58000, clauses, '2026-10-29', 'BHS', {
+        cardValidFrom: '2026-05-15',
+      }),
+    ).toBe(58000);
+    expect(
+      priceWithAnnualIncrease(58000, clauses, '2026-11-15', 'BHS', {
+        cardValidFrom: '2026-05-15',
+      }),
+    ).toBe(61190);
+    expect(
+      priceWithAnnualIncrease(61190, clauses, '2026-11-15', 'BHS', {
+        cardValidFrom: '2026-10-30',
+      }),
+    ).toBe(61190);
+    expect(
+      priceWithAnnualIncrease(58000, clauses, '2026-11-15', 'ADS', {
+        cardValidFrom: '2026-05-15',
+      }),
+    ).toBe(58000);
   });
 
   it('does not change the price when the clause has not started', () => {
