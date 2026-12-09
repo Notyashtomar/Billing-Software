@@ -44,11 +44,25 @@ function toggleAppliesTo(current: string[], value: string): string[] {
   return [...withoutAll, value];
 }
 
-function clauseTitle(clause: BillingContractClause): string {
-  const label = clause.label?.trim();
+function clauseTypeName(clause: BillingContractClause): string {
   const known = CONTRACT_CLAUSE_EDITOR_TYPE_OPTIONS.some((option) => option.value === clause.clauseType);
-  if (clause.clauseType === 'custom' || !known) return label || 'Custom clause';
+  if (!known && clause.clauseType !== 'custom') return 'SGHA annex term';
   return clauseTypeLabel(clause.clauseType);
+}
+
+/** Annex numbers such as "1.5", "1.12" or "6." are not a name. */
+function withoutAnnexNumber(label: string): string {
+  return label
+    .replace(/^\d+(?:\.\d+)?[a-z]?(?:\s*&\s*\d+(?:\.\d+)?[a-z]?)?(?:[.)]\s*|\s+|$)/i, '')
+    .trim();
+}
+
+/** The clause's own name, when it says more than the type. */
+function clauseName(clause: BillingContractClause): string {
+  const label = withoutAnnexNumber(clause.label?.trim() ?? '');
+  if (!label) return '';
+  if (label.toLowerCase() === clauseTypeName(clause).toLowerCase()) return '';
+  return label;
 }
 
 /** Percent, amount and dates in one short line for the collapsed row. */
@@ -171,11 +185,13 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
       ) : null}
 
       <div className="flex flex-col gap-2">
-        {visible.map(({ clause, index }, position) => {
+        {visible.map(({ clause, index }) => {
           const rowId = `clause-${index}`;
           const open = openRows.has(index);
-          const title = clauseTitle(clause);
+          const typeName = clauseTypeName(clause);
+          const name = clauseName(clause);
           const figures = clauseFigures(clause);
+          const applies = appliesToSummary(clause.appliesTo);
           const typeOptions = CONTRACT_CLAUSE_EDITOR_TYPE_OPTIONS.some(
             (option) => option.value === clause.clauseType,
           )
@@ -212,17 +228,18 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
                   />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-sm font-bold text-[color:var(--billing-heading)]">
-                        {position + 1}. {title}
+                      <span className="rounded-full bg-[color:var(--billing-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[color:var(--billing-accent-strong)]">
+                        {typeName}
                       </span>
-                      <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                        {appliesToSummary(clause.appliesTo)}
-                      </span>
-                      {figures ? (
-                        <span className="text-xs font-semibold tabular-nums text-[#1C0770]">
-                          {figures}
+                      {name ? (
+                        <span className="text-sm font-bold text-[color:var(--billing-heading)]">
+                          {name}
                         </span>
                       ) : null}
+                    </span>
+                    <span className="mt-1 block text-xs text-[color:var(--billing-text-muted)]">
+                      Applies to {applies}
+                      {figures ? ` · ${figures}` : ''}
                     </span>
                     {!open ? (
                       <span className="mt-0.5 block truncate text-xs text-[color:var(--billing-text-muted)]">
@@ -235,7 +252,7 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
                   type="button"
                   onClick={() => removeClause(index)}
                   disabled={disabled}
-                  aria-label={`Remove clause ${position + 1}, ${title}`}
+                  aria-label={`Remove ${name || typeName}`}
                   title="Remove clause"
                   className={cn(billingUi.iconDanger, 'mt-0.5 shrink-0')}
                 >
@@ -393,7 +410,7 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
                   </div>
                   <p className="mt-2 text-xs text-[color:var(--billing-text-muted)]">
                     {clause.clauseType === 'cpi'
-                      ? 'Annual rate increase: from Valid from, the annex price compounds by this percent once a year until Valid to. Leave Valid to empty to keep going. Amount, if set, is added to each unit after the percent.'
+                      ? 'Annual rate increase: from Valid from, BHS handling rates compound by this percent once a year until Valid to. Equipment rates are not increased. A price row that starts on or after Valid from already includes the increase then in force. Leave Valid to empty to keep going. Amount, if set, is added to each unit after the percent.'
                       : 'Percent, amount, and dates are saved with this clause. Ferry, delay, and ground-time charges come from the SGHA tab of this contract.'}
                   </p>
 

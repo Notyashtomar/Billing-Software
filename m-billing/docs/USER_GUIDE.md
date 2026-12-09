@@ -4,7 +4,7 @@ How to do each billing job on screen. Written for the billing team, not for deve
 
 This guide is kept current. Every change to a billing page updates the section for that page and adds a line to the [change log](#change-log) at the bottom.
 
-Last updated: 4 December 2026
+Last updated: 9 December 2026
 
 ## Contents
 
@@ -137,9 +137,9 @@ Technical handling charges and Return to ramp each have a second box, **With cha
 - **ADS equipment rules** starts closed. The header shows how many rules there are and whether BME equipment is billed. Click it to open the table.
 - Equipment that is not in this table is free, unless you turn on **Charge equipment not in this table at the station tariff** (below). Use [ADS unbilled usage](#ads-unbilled-usage) to find what is being used for free.
 - **Bill BME equipment on ADS** is inside this section, below the table.
-- **Contract clauses** shows each clause as one line. Click a line to edit it. **Add clause** opens a new one.
+- **Contract clauses** shows each clause as one line, with its type first (for example Annual rate increase or Other / custom), then the name, then what it applies to. Rows are not numbered. Click a line to edit it. **Add clause** opens a new one.
 - Ferry flight, Technical landing, Return to ramp, and Stand-by equipment are not listed as clauses. Their percentages are entered on the SGHA tab.
-- A clause of type **Annual rate increase (CPI)** with a percent and a start date raises the prices by that percent once a year, automatically.
+- A clause of type **Annual rate increase (CPI)** with a percent and a start date raises BHS handling rates by that percent from that date, then once a year until the end date. Equipment rates are not raised. A price row that starts on or after that date already includes the increase then in force.
 
 #### Special condition on an equipment rule
 
@@ -194,7 +194,7 @@ Use this to raise or lower an airline's turnaround (BHS) prices from a date. Fli
 
 - All rows change together. If anything fails, nothing is changed.
 - Rupee prices are rounded to whole rupees. Other currencies keep two decimals.
-- If the contract also has a yearly-increase clause, a note says so. A price set here holds for one year from its start date, then the yearly increase applies again.
+- If the contract also has a yearly-increase clause, a note says so. A new price that starts on or after the clause date already includes the increase then in force. The next increase is one year later.
 - To undo a revision, open Rate cards, delete the new row, and set the old row's end date back.
 
 After applying, click **Refresh** in Preparation for flights on or after the start date.
@@ -366,6 +366,8 @@ Newest first. One line per change that a user would notice.
 
 | Date | Page | Change |
 | --- | --- | --- |
+| 9 Dec 2026 | Contract editor, ADS and Clauses | Each clause shows its type, then its name. The numbers in front of the clauses are gone. |
+| 9 Dec 2026 | Contract editor, ADS and Clauses | A CPI clause raises BHS handling rates from its start date. Equipment rates stay as saved. A price that starts on or after that date is not raised again. |
 | 4 Dec 2026 | Contract editor, General | Laid out in two columns so the tab fits on one screen. Dates moved up beside the airline. |
 | 4 Dec 2026 | Payments | New page. Record payments against issued invoices; shows what is owed and interest on late payment. |
 | 4 Dec 2026 | Other charges | New page, in place of the empty OTH page. Monthly fixed charges and disbursements at cost plus a percent, billed to an invoice draft. |
