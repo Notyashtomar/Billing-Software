@@ -10,17 +10,16 @@ import {
 import { formatBillingDisplayNumber } from '@/lib/billing-shared/currency-convert';
 
 const COLUMNS = [
-  'Station',
-  'Airline code',
-  'Airline name',
-  'Aircraft type',
-  'Aircraft body',
-  'Flight category',
-  'Price type',
-  'Currency',
-  'Comprehensive price',
-  'Price valid from',
-  'Price valid to',
+  { key: 'code', label: 'Code', width: '7%' },
+  { key: 'airline', label: 'Airline', width: '18%' },
+  { key: 'aircraft', label: 'Aircraft', width: '13%' },
+  { key: 'body', label: 'Body', width: '6%' },
+  { key: 'category', label: 'Category', width: '12%' },
+  { key: 'priceType', label: 'Price type', width: '10%' },
+  { key: 'currency', label: 'Currency', width: '8%' },
+  { key: 'price', label: 'Price', width: '10%' },
+  { key: 'from', label: 'From', width: '8%' },
+  { key: 'to', label: 'To', width: '8%' },
 ] as const;
 
 type Props = {
@@ -250,8 +249,8 @@ export function BhsPriceCardSheet({
   }
 
   return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mb-1 flex flex-wrap items-end gap-2 rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
         <SheetFilterSelect
           label="Airline name"
           value={airlineNameFilter}
@@ -301,9 +300,7 @@ export function BhsPriceCardSheet({
             Clear
           </button>
         ) : null}
-      </div>
-
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={!selectedEntry}
@@ -331,11 +328,12 @@ export function BhsPriceCardSheet({
           <Eye className="h-4 w-4" aria-hidden />
           View services
         </button>
-        <p className="text-xs text-gray-500">
+        <p className="max-w-[16rem] truncate text-xs text-gray-500">
           {selected
             ? `${selected.airlineCode} · ${selected.aircraftType} · ${selected.category}`
-            : 'Select a price row, then edit, delete, or view its services.'}
+            : 'Select a row to edit, delete, or view services.'}
         </p>
+        </div>
       </div>
 
       {visibleRows.length === 0 ? (
@@ -351,16 +349,23 @@ export function BhsPriceCardSheet({
         </div>
       ) : (
       <>
-      <div className="h-[calc(100dvh-19.5rem)] min-h-[18rem] overflow-auto rounded-xl border border-gray-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-gray-200 text-sm">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+        <table className="w-full table-fixed divide-y divide-gray-200 text-sm">
+          <colgroup>
+            {COLUMNS.map((column) => (
+              <col key={column.key} style={{ width: column.width }} />
+            ))}
+          </colgroup>
           <thead className="sticky top-0 z-10 bg-[#1C0770] text-white">
             <tr>
               {COLUMNS.map((column) => (
                 <th
-                  key={column}
-                  className="whitespace-nowrap px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide"
+                  key={column.key}
+                  className={`px-2 py-2 text-xs font-semibold uppercase leading-tight tracking-normal ${
+                    column.key === 'price' ? 'text-right' : column.key === 'body' ? 'text-center' : 'text-left'
+                  }`}
                 >
-                  {column}
+                  {column.label}
                 </th>
               ))}
             </tr>
@@ -383,15 +388,20 @@ export function BhsPriceCardSheet({
                         : 'cursor-pointer bg-[#F7F8FC] hover:bg-[#EEF2FF]'
                   }
                 >
-                  <td className="whitespace-nowrap px-3 py-2 text-gray-800">{row.station}</td>
-                  <td className="whitespace-nowrap px-3 py-2 font-medium text-[color:var(--billing-accent-strong)]">
+                  <td className="truncate px-2 py-2 font-medium text-[color:var(--billing-accent-strong)]" title={row.airlineCode}>
                     {row.airlineCode}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-gray-900">{row.airlineName}</td>
-                  <td className="whitespace-nowrap px-3 py-2 font-medium text-gray-900">{row.aircraftType}</td>
-                  <td className="px-3 py-2 text-center text-xs font-bold text-[#1C0770]">{row.aircraftBody}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-gray-700">{row.category}</td>
-                  <td className="whitespace-nowrap px-3 py-2">
+                  <td className="truncate px-2 py-2 text-gray-900" title={row.airlineName}>
+                    {row.airlineName}
+                  </td>
+                  <td className="truncate px-2 py-2 font-medium text-gray-900" title={row.aircraftType}>
+                    {row.aircraftType}
+                  </td>
+                  <td className="px-2 py-2 text-center text-xs font-bold text-[#1C0770]">{row.aircraftBody}</td>
+                  <td className="truncate px-2 py-2 text-gray-700" title={row.category}>
+                    {row.category}
+                  </td>
+                  <td className="truncate px-2 py-2">
                     {row.priceType ? (
                       <span
                         className={
@@ -408,12 +418,12 @@ export function BhsPriceCardSheet({
                       '—'
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-gray-700">{row.currency}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-[#1C0770]">
+                  <td className="truncate px-2 py-2 text-gray-700">{row.currency}</td>
+                  <td className="truncate px-2 py-2 text-right font-semibold tabular-nums text-[#1C0770]" title={formatPrice(row.price, row.currency)}>
                     {formatPrice(row.price, row.currency)}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-gray-700">{row.validFrom}</td>
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-gray-700">{row.validTo}</td>
+                  <td className="truncate px-2 py-2 tabular-nums text-gray-700" title={row.validFrom}>{row.validFrom}</td>
+                  <td className="truncate px-2 py-2 tabular-nums text-gray-700" title={row.validTo}>{row.validTo}</td>
                 </tr>
               );
             })}

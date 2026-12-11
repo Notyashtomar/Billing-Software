@@ -12,8 +12,8 @@ import type { EquipmentMasterRecord } from '@/lib/billing-api';
 import {
   ADS_RULE_CONDITION_OPTIONS,
   buildAdsRuleRemark,
-  parseAdsRuleCondition,
-  type AdsRuleConditionKind,
+  parseAdsRuleSelection,
+  type AdsRuleSelection,
 } from '@/lib/billing-shared/ads-rule-condition';
 import type {
   BillingContractAdsEquipmentRule,
@@ -38,6 +38,7 @@ import {
   canonicalizeWchrSServiceCode,
   collapseAdsEquipmentRules,
 } from '@/lib/billing-shared/ads-equipment-rules-validity';
+import { adsRuleHasFreeAllowance } from '@/lib/billing-shared/ads-equipment-rules-payload';
 
 type Props = {
   rules: BillingContractAdsEquipmentRule[];
@@ -52,6 +53,8 @@ type Props = {
   disabled?: boolean;
   airlineName?: string;
   airlineCode?: string;
+  /** Keep the column titles in place while the equipment rows scroll. */
+  freezeHeader?: boolean;
 };
 
 function emptyRule(aircraftTypes: string[] = []): BillingContractAdsEquipmentRule {
@@ -68,19 +71,6 @@ function emptyRule(aircraftTypes: string[] = []): BillingContractAdsEquipmentRul
     aircraftTypes: [...aircraftTypes],
     effectiveMonth: undefined,
   };
-}
-
-/** Equipment with a free quantity can be pooled across the billing month. */
-export function adsRuleHasFreeAllowance(rule: {
-  freePerFlight?: number;
-  freePerFlightNb?: number;
-  freePerFlightWb?: number;
-  alwaysChargeable?: boolean;
-}): boolean {
-  if (rule.alwaysChargeable) return false;
-  return [rule.freePerFlight, rule.freePerFlightNb, rule.freePerFlightWb].some(
-    (value) => Number.isFinite(Number(value)) && Number(value) > 0,
-  );
 }
 
 function focMenuLabel(rule: BillingContractAdsEquipmentRule): string {
@@ -461,62 +451,77 @@ function AdsRuleConditionField({
   disabled?: boolean;
   onChange: (remarks: string | undefined) => void;
 }) {
-  const condition = parseAdsRuleCondition(remarks);
-  // Keeps "A number free each month" selected while the count is still empty.
+  const selection = parseAdsRuleSelection(remarks);
+  // Keeps "A number free each month" ticked while the count is still empty.
   const [pendingMonthly, setPendingMonthly] = useState(false);
-  const kind: AdsRuleConditionKind =
-    condition.kind === 'none' && pendingMonthly ? 'monthly_free' : condition.kind;
+  const monthlyOn = selection.monthlyFree != null || pendingMonthly;
+
+  const write = (next: AdsRuleSelection, monthlyPending: boolean) => {
+    setPendingMonthly(monthlyPending);
+    onChange(buildAdsRuleRemark(next, remarks));
+  };
+
+  const toggle = (key: (typeof ADS_RULE_CONDITION_OPTIONS)[number]['key']) => {
+    if (key === 'monthlyFree') {
+      if (monthlyOn) {
+        write({ ...selection, monthlyFree: null }, false);
+        return;
+      }
+      write({ ...selection, monthlyFree: selection.monthlyFree }, true);
+      return;
+    }
+    const next: AdsRuleSelection = { ...selection, [key]: !selection[key] };
+    if (key === 'remoteBayFree' && next.remoteBayFree) next.contactBayFree = false;
+    if (key === 'contactBayFree' && next.contactBayFree) next.remoteBayFree = false;
+    write(next, pendingMonthly);
+  };
 
   return (
-    <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
-      <select
-        value={kind}
-        disabled={disabled}
-        aria-label={`Special condition row ${rowNumber}`}
-        title="Special condition for this equipment"
-        onChange={(event) => {
-          const next = event.target.value as AdsRuleConditionKind;
-          setPendingMonthly(next === 'monthly_free');
-          if (next === 'monthly_free') {
-            onChange(buildAdsRuleRemark({ kind: 'none' }, remarks));
-            return;
-          }
-          onChange(buildAdsRuleRemark({ kind: next }, remarks));
-        }}
-        className="h-7 min-w-0 flex-1 rounded-md border border-gray-200 bg-gray-50 px-1.5 text-[11px] text-gray-700"
-      >
-        {ADS_RULE_CONDITION_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-        {condition.kind === 'other' ? <option value="other">Note: {condition.note}</option> : null}
-      </select>
-      {kind === 'monthly_free' ? (
+    <fieldset
+      disabled={disabled}
+      className="mt-1.5 min-w-0 space-y-1 border-0 p-0"
+      aria-label={`Special conditions row ${rowNumber}`}
+    >
+      <legend className="sr-only">Special conditions</legend>
+      {ADS_RULE_CONDITION_OPTIONS.map((option) => {
+        const checked = option.key === 'monthlyFree' ? monthlyOn : Boolean(selection[option.key]);
+        return (
+          <label
+            key={option.key}
+            className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-gray-700"
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={() => toggle(option.key)}
+              aria-label={`${option.label} row ${rowNumber}`}
+              className="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-[color:var(--billing-accent)] focus:ring-[color:var(--billing-accent)]"
+            />
+            <span className="min-w-0">{option.label}</span>
+          </label>
+        );
+      })}
+      {monthlyOn ? (
         <input
           type="number"
           min={1}
           step={1}
           inputMode="numeric"
-          disabled={disabled}
-          value={condition.kind === 'monthly_free' ? condition.monthlyFree : ''}
+          value={selection.monthlyFree ?? ''}
           placeholder="Count"
           aria-label={`Free each month row ${rowNumber}`}
           onChange={(event) => {
             const count = Math.floor(Number(event.target.value));
-            onChange(
-              buildAdsRuleRemark(
-                Number.isFinite(count) && count > 0
-                  ? { kind: 'monthly_free', monthlyFree: count }
-                  : { kind: 'none' },
-                remarks,
-              ),
-            );
+            const monthlyFree = Number.isFinite(count) && count > 0 ? count : null;
+            write({ ...selection, monthlyFree }, monthlyFree == null);
           }}
-          className="h-7 w-20 rounded-md border border-gray-300 px-1.5 text-[11px]"
+          className="h-7 w-full rounded-md border border-gray-300 px-1.5 text-[11px]"
         />
       ) : null}
-    </div>
+      {selection.note ? (
+        <p className="text-[10px] leading-4 text-gray-500">Note: {selection.note}</p>
+      ) : null}
+    </fieldset>
   );
 }
 
@@ -532,6 +537,7 @@ export function ContractAdsEquipmentRulesEditor({
   disabled,
   airlineName = '',
   airlineCode = '',
+  freezeHeader = false,
 }: Props) {
   const displayRules = useMemo(
     () => sortAdsEquipmentRules(collapseAdsEquipmentRules(rules)),
@@ -865,7 +871,7 @@ export function ContractAdsEquipmentRulesEditor({
   };
 
   return (
-    <div className="min-w-0">
+    <div className={freezeHeader ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'min-w-0'}>
       {adsServices.length === 0 ? (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
               No services in the catalog yet. Seed or add them under Service catalog first.
@@ -879,7 +885,7 @@ export function ContractAdsEquipmentRulesEditor({
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-gray-900">Equipment rules</p>
             <div className="flex flex-wrap items-center gap-2">
               <CumulativeMonthlyBasisMenu
@@ -942,7 +948,13 @@ export function ContractAdsEquipmentRulesEditor({
             </p>
           ) : null}
 
-          <div className="w-full overflow-x-auto rounded-lg border border-gray-200 bg-white">
+          <div
+            className={
+              freezeHeader
+                ? 'mt-3 min-h-0 w-full flex-1 overflow-auto rounded-lg border border-gray-200 bg-white'
+                : 'w-full overflow-x-auto rounded-lg border border-gray-200 bg-white'
+            }
+          >
             <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
               <colgroup>
                 <col className="w-[26%]" />

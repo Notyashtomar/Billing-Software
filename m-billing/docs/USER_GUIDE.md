@@ -4,7 +4,7 @@ How to do each billing job on screen. Written for the billing team, not for deve
 
 This guide is kept current. Every change to a billing page updates the section for that page and adds a line to the [change log](#change-log) at the bottom.
 
-Last updated: 9 December 2026
+Last updated: 11 December 2026
 
 ## Contents
 
@@ -137,24 +137,25 @@ Technical handling charges and Return to ramp each have a second box, **With cha
 - **ADS equipment rules** starts closed. The header shows how many rules there are and whether BME equipment is billed. Click it to open the table.
 - Equipment that is not in this table is free, unless you turn on **Charge equipment not in this table at the station tariff** (below). Use [ADS unbilled usage](#ads-unbilled-usage) to find what is being used for free.
 - **Bill BME equipment on ADS** is inside this section, below the table.
-- **Contract clauses** shows each clause as one line, with its type first (for example Annual rate increase or Other / custom), then the name, then what it applies to. Rows are not numbered. Click a line to edit it. **Add clause** opens a new one.
+- **Contract clauses** shows each term by its subject, such as Handling rates or Return to ramp, then what it applies to. Rows are not numbered. Click a line to edit it. **Add clause** opens a new one. The equipment rules start closed so the clauses are on screen.
 - Ferry flight, Technical landing, Return to ramp, and Stand-by equipment are not listed as clauses. Their percentages are entered on the SGHA tab.
 - A clause of type **Annual rate increase (CPI)** with a percent and a start date raises BHS handling rates by that percent from that date, then once a year until the end date. Equipment rates are not raised. A price row that starts on or after that date already includes the increase then in force.
 
 #### Special condition on an equipment rule
 
-Under each equipment name there is a small list. It sets how the free allowance works for that equipment.
+Under each equipment name there is a tick box for each special condition. Tick every condition that applies. A condition already saved on a rule is ticked when you open the contract, at every station.
 
 | Choice | What it does |
 | --- | --- |
-| No special condition | The FOC count applies to each flight |
+| No box ticked | The FOC count applies to each flight |
 | A number free each month | Type the count. That many units are free in the month across all of the airline's flights; the earliest flights use them first. Wheelchairs of every type share one count. |
 | Free for the scheduled ground time | Time-based equipment is free from scheduled arrival to scheduled departure. Only the time beyond that is charged. |
-| Free at a remote bay | Free when the flight used a remote bay |
-| Free at a contact bay | Free when the flight used a contact bay |
+| Free at a remote bay | Free when the flight used a remote bay. A flight is not both remote and contact, so ticking this clears the contact box. |
+| Free at a contact bay | Free when the flight used a contact bay. Ticking this clears the remote box. |
 | Charged on request only | Never charged from the flight report. Bill it by hand when the airline asks for it. |
 
-- A rule that already carries a note which is none of these shows as **Note:** followed by the text. The note is kept until you pick another choice.
+- Ticking both the scheduled ground time and a bay means the ground time is free only at that bay. At the other bay the use is charged.
+- A rule that already carries a note which is none of these shows as **Note:** followed by the text. The note stays when you tick a condition.
 - A free allowance counted per year is not available. No saved contract uses one.
 
 #### Charge equipment not in this table at the station tariff
@@ -202,6 +203,18 @@ After applying, click **Refresh** in Preparation for flights on or after the sta
 ## Rate cards
 
 **Where:** Master → Rate cards
+
+The page shows three handling types: **BHS**, **ADS**, and **RAF**.
+
+Open **BHS** or **RAF** for prices. The price table fills the rest of the screen. Search, status, filters, and Edit, Delete, and View services stay above it.
+
+### ADS equipment rules
+
+Open **ADS**. The first airline in A to Z order for this station is selected. Use the **Airline** list at the top to switch, and type to filter by name or code. If that airline has more than one agreement, choose the agreement as well. The active agreement with the latest start date is selected first.
+
+The equipment table is the same one as on the contract: free quantity, always bill, unit, prices, aircraft, cumulative monthly basis, Excel export and upload, and **Add equipment**. **Bill BME equipment on ADS** and **Charge equipment not in this table at the station tariff** sit under the table.
+
+Click **Save changes**. Generating an invoice and **Regenerate invoice** both use the rules you save here. The contract page still shows the same rules.
 
 ### Aircraft that share a price
 
@@ -366,6 +379,12 @@ Newest first. One line per change that a user would notice.
 
 | Date | Page | Change |
 | --- | --- | --- |
+| 11 Dec 2026 | Rate cards | ADS opens the equipment rules for one airline. The airline list is A to Z, and the first airline is selected. Saving updates the contract that invoices use. |
+| 11 Dec 2026 | Contract editor, ADS and Clauses | Special conditions are tick boxes. More than one can be ticked, and a condition already saved shows as ticked. |
+| 10 Dec 2026 | Contract editor, ADS and Clauses | Each clause is titled by its subject. The equipment rules and clause headings are shorter so the list starts higher. |
+| 10 Dec 2026 | ROE Master | The page shows the latest rate, that it applies at every station, and the months in a clear list. |
+| 10 Dec 2026 | Rate cards | The price table no longer shows the station. The other columns fit the screen, so you do not scroll sideways to see the end dates. |
+| 10 Dec 2026 | Rate cards | The price table fills the screen under the search, filters, and action buttons. |
 | 9 Dec 2026 | Contract editor, ADS and Clauses | Each clause shows its type, then its name. The numbers in front of the clauses are gone. |
 | 9 Dec 2026 | Contract editor, ADS and Clauses | A CPI clause raises BHS handling rates from its start date. Equipment rates stay as saved. A price that starts on or after that date is not raised again. |
 | 4 Dec 2026 | Contract editor, General | Laid out in two columns so the tab fits on one screen. Dates moved up beside the airline. |

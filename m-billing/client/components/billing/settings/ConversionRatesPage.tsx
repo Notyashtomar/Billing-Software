@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { BillingApi } from '@/lib/billing-api';
 import { BillingPageHeader } from '../BillingLayout';
-import { BillingDataTable } from '../BillingDataTable';
+import { billingUi } from '../billingUi';
 import { FieldGroup, TextInput } from './SettingsFormFields';
 import { ExchangeRateEditDialog } from './SettingsEditDialogs';
 import { TableEditButton } from '../TableEditButton';
@@ -21,6 +21,19 @@ function formatMonthLabel(yearMonth: string): string {
   const [y, m] = yearMonth.split('-').map(Number);
   const d = new Date(y, m - 1, 1);
   return d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+}
+
+function formatRate(value: unknown): string {
+  const rate = Number(value);
+  if (!Number.isFinite(rate)) return '—';
+  return rate.toLocaleString('en-IN', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+}
+
+function sourceLabel(source: unknown): string {
+  const key = String(source ?? 'manual').toLowerCase();
+  if (key === 'rbi') return 'RBI';
+  if (key === 'import') return 'Imported';
+  return 'Manual';
 }
 
 /**
@@ -69,6 +82,10 @@ export function ConversionRatesPage({ api }: Props) {
       return db.localeCompare(da);
     });
   }, [rows]);
+
+  const latest = sortedRows[0];
+  const latestMonth = latest ? toYearMonth(latest.startingDate) : '';
+  const thisMonth = new Date().toISOString().slice(0, 7);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,32 +137,63 @@ export function ConversionRatesPage({ api }: Props) {
     <>
       <BillingPageHeader
         title="ROE Master"
-        description="Month-wise USD to INR rates applied automatically to airline invoices for the month of flights sent to preparation."
+        description="One US dollar rate for every station. October saved here is October at Delhi, Chennai, and every other station."
       />
+
+      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+        <div className={billingUi.kpiDefault}>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[color:var(--billing-text-muted)]">
+            Latest rate
+          </p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums text-[color:var(--billing-heading)]">
+            {latest ? formatRate(latest.rateToINR) : '—'}
+          </p>
+          <p className="mt-1 text-sm text-[color:var(--billing-text-muted)]">
+            {latestMonth ? `${formatMonthLabel(latestMonth)} · INR per 1 USD` : 'No month saved yet'}
+          </p>
+        </div>
+        <div className={billingUi.kpiDefault}>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[color:var(--billing-text-muted)]">
+            Months on file
+          </p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums text-[color:var(--billing-heading)]">
+            {loading ? '—' : sortedRows.length}
+          </p>
+          <p className="mt-1 text-sm text-[color:var(--billing-text-muted)]">Newest month first</p>
+        </div>
+        <div className={billingUi.kpiSuccess}>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[color:var(--billing-text-muted)]">
+            Where it applies
+          </p>
+          <p className="mt-1 text-2xl font-semibold text-[color:var(--billing-heading)]">All stations</p>
+          <p className="mt-1 text-sm text-[color:var(--billing-text-muted)]">
+            USD invoices use the rate for the flight month
+          </p>
+        </div>
+      </div>
 
       <form
         onSubmit={(e) => void create(e)}
-        className="mb-6 rounded-xl border border-gray-200 bg-white p-4 sm:p-6"
+        className={`${billingUi.card} mb-4 p-4 sm:p-5`}
       >
-        <h2 className="mb-1 text-base font-semibold text-gray-900">Add month rate</h2>
-        <p className="mb-4 text-sm text-gray-600">
-          Example: April 2026 at 95.445 applies to every USD invoice whose preparation flights fall
-          in April 2026.
-        </p>
-        {error ? (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {error}
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-[color:var(--billing-heading)]">Add a month</h2>
+            <p className="mt-0.5 text-sm text-[color:var(--billing-text-muted)]">
+              Saving October here updates October everywhere.
+            </p>
           </div>
-        ) : null}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        </div>
+        {error ? <div className={`${billingUi.alertDanger} mb-4`}>{error}</div> : null}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
           <FieldGroup label="Currency" htmlFor="convCurrency">
             <select
               id="convCurrency"
               value={form.currencyCode}
               onChange={(e) => setForm((f) => ({ ...f, currencyCode: e.target.value }))}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              className={billingUi.select}
             >
-              <option value="USD">USD → INR</option>
+              <option value="USD">USD to INR</option>
             </select>
           </FieldGroup>
           <FieldGroup label="Billing month" htmlFor="convMonth">
@@ -157,14 +205,14 @@ export function ConversionRatesPage({ api }: Props) {
               onChange={(v) => setForm((f) => ({ ...f, yearMonth: v }))}
             />
           </FieldGroup>
-          <FieldGroup label="Rate (INR per 1 USD)" htmlFor="convRate">
+          <FieldGroup label="INR for 1 USD" htmlFor="convRate">
             <TextInput
               id="convRate"
               type="number"
               required
               value={form.rateToINR}
               onChange={(v) => setForm((f) => ({ ...f, rateToINR: v }))}
-              placeholder="95.445"
+              placeholder="95.4450"
             />
           </FieldGroup>
           <FieldGroup label="Source" htmlFor="convSource">
@@ -172,80 +220,107 @@ export function ConversionRatesPage({ api }: Props) {
               id="convSource"
               value={form.source}
               onChange={(e) => setForm((f) => ({ ...f, source: e.target.value }))}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              className={billingUi.select}
             >
               <option value="manual">Manual</option>
               <option value="rbi">RBI</option>
-              <option value="import">Import</option>
+              <option value="import">Imported</option>
             </select>
           </FieldGroup>
-        </div>
-        <div className="mt-4 flex justify-end">
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-[color:var(--billing-primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[color:var(--billing-primary-hover)] disabled:opacity-50"
-          >
-            {saving ? 'Saving…' : 'Save conversion rate'}
+          <button type="submit" disabled={saving} className={billingUi.btnPrimary}>
+            {saving ? 'Saving…' : 'Save rate'}
           </button>
         </div>
       </form>
 
-      <BillingDataTable
-        loading={loading}
-        rows={sortedRows}
-        getRowKey={(r) => String(r._id)}
-        emptyMessage="No conversion rates yet — add a month rate above"
-        columns={[
-          {
-            key: 'month',
-            header: 'Billing month',
-            render: (r) => formatMonthLabel(toYearMonth(r.startingDate)),
-          },
-          { key: 'ccy', header: 'Currency', render: (r) => String(r.currencyCode ?? 'USD') },
-          {
-            key: 'rate',
-            header: 'INR per USD',
-            render: (r) => String(r.rateToINR ?? ''),
-          },
-          {
-            key: 'source',
-            header: 'Source',
-            render: (r) => String(r.source ?? 'manual'),
-          },
-          {
-            key: 'actions',
-            header: 'Actions',
-            render: (r) => {
-              const id = String(r._id ?? '');
-              const busy = deletingId === id;
-              return (
-                <div className="flex flex-wrap items-center gap-3">
-                  <TableEditButton
-                    onClick={() =>
-                      setEditRecord({
-                        _id: id,
-                        currencyCode: String(r.currencyCode),
-                        rateToINR: Number(r.rateToINR),
-                        startingDate: String(r.startingDate),
-                        source: r.source != null ? String(r.source) : undefined,
-                      })
+      <div className={billingUi.tableWrap}>
+        {loading ? (
+          <p className={billingUi.tableEmpty}>Loading rates…</p>
+        ) : sortedRows.length === 0 ? (
+          <p className={billingUi.tableEmpty}>No rates yet. Add the first month above.</p>
+        ) : (
+          <table className="w-full table-fixed text-left text-sm">
+            <thead>
+              <tr className="border-b border-[color:var(--billing-border)] bg-[color:var(--billing-surface-muted)]">
+                <th className={billingUi.tableHeadCell}>Billing month</th>
+                <th className={`${billingUi.tableHeadCell} text-right`}>INR per 1 USD</th>
+                <th className={billingUi.tableHeadCell}>Source</th>
+                <th className={`${billingUi.tableHeadCell} text-right`}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedRows.map((row) => {
+                const id = String(row._id ?? '');
+                const month = toYearMonth(row.startingDate);
+                const busy = deletingId === id;
+                const isLatest = month === latestMonth;
+                const isThisMonth = month === thisMonth;
+                return (
+                  <tr
+                    key={id}
+                    className={
+                      isLatest
+                        ? 'border-b border-[color:var(--billing-border)] bg-[color:var(--billing-accent-soft)]/40'
+                        : 'border-b border-[color:var(--billing-border)]'
                     }
-                  />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleDelete(r)}
-                    className="text-sm font-medium text-red-700 hover:text-red-900 disabled:opacity-50"
                   >
-                    {busy ? 'Deleting…' : 'Delete'}
-                  </button>
-                </div>
-              );
-            },
-          },
-        ]}
-      />
+                    <td className={billingUi.tableCell}>
+                      <span className="font-semibold text-[color:var(--billing-heading)]">
+                        {formatMonthLabel(month)}
+                      </span>
+                      {isThisMonth ? (
+                        <span className="ml-2 rounded-full bg-[color:var(--billing-success-soft)] px-2 py-0.5 text-xs font-semibold text-[color:var(--billing-success)]">
+                          This month
+                        </span>
+                      ) : isLatest ? (
+                        <span className="ml-2 rounded-full bg-[color:var(--billing-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[color:var(--billing-accent-strong)]">
+                          Latest
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className={`${billingUi.tableCell} text-right font-semibold tabular-nums text-[color:var(--billing-heading)]`}>
+                      {formatRate(row.rateToINR)}
+                    </td>
+                    <td className={billingUi.tableCell}>
+                      <span className="rounded-full bg-[color:var(--billing-surface-muted)] px-2 py-0.5 text-xs font-medium text-[color:var(--billing-text-secondary)]">
+                        {sourceLabel(row.source)}
+                      </span>
+                    </td>
+                    <td className={`${billingUi.tableCell} text-right`}>
+                      <div className="inline-flex items-center gap-3">
+                        <TableEditButton
+                          onClick={() =>
+                            setEditRecord({
+                              _id: id,
+                              currencyCode: String(row.currencyCode),
+                              rateToINR: Number(row.rateToINR),
+                              startingDate: String(row.startingDate),
+                              source: row.source != null ? String(row.source) : undefined,
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDelete(row)}
+                          className="text-sm font-medium text-[color:var(--billing-danger)] hover:underline disabled:opacity-50"
+                        >
+                          {busy ? 'Deleting…' : 'Delete'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {!loading && sortedRows.length > 0 ? (
+          <p className={billingUi.tableFooter}>
+            {sortedRows.length} month{sortedRows.length === 1 ? '' : 's'} · same list at every station
+          </p>
+        ) : null}
+      </div>
 
       <ExchangeRateEditDialog
         api={api}

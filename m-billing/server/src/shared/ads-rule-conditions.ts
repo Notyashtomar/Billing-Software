@@ -26,15 +26,19 @@ export function parseAdsRuleConditions(remarks: unknown): AdsRuleConditions {
     .replace(/\s*CYI:\S+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const bay = text.match(/^FOC for (remote|contact) bay\.?$/i);
+  const remote = /FOC for Remote Bay/i.test(text);
+  const contact = /FOC for Contact bay/i.test(text);
+  // A bay is one or the other. Both phrases together are not a bay rule.
+  const focBay: StationBayType | null =
+    remote && !contact ? 'remote' : contact && !remote ? 'contact' : null;
   // "900 Per month based on double daily flights": only the count is a rule.
-  const pool = text.match(/^(\d{1,6}) per month\b/i);
+  const pool = text.match(/(\d{1,6}) per month\b/i);
   const poolSize = pool ? Number(pool[1]) : 0;
   return {
-    sgtFree: /^FOC for SGT( time)?\.?$/i.test(text),
-    focBay: bay ? (bay[1].toLowerCase() as StationBayType) : null,
+    sgtFree: /FOC for SGT(?: time)?/i.test(text),
+    focBay,
     monthlyFreePool: poolSize > 0 ? poolSize : null,
-    onRequestOnly: /^charged on request only\.?$/i.test(text),
+    onRequestOnly: /charged on request only/i.test(text),
   };
 }
 

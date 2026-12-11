@@ -58,18 +58,15 @@ import {
   fetchAdvanceAircraftMasterTypes,
   fetchContractAircraftTypeOptions,
 } from '@/lib/billing-shared/contract-aircraft-types';
-import { ContractAdsEquipmentRulesEditor, adsRuleHasFreeAllowance, isWheelchairAdsService } from './ContractAdsEquipmentRulesEditor';
+import { ContractAdsEquipmentRulesEditor } from './ContractAdsEquipmentRulesEditor';
+import { prepareAdsEquipmentRulesForEditor } from './adsEquipmentRulesEditorState';
 import { ContractBhsVolumeEditor } from './ContractBhsVolumeEditor';
 import {
   validateBhsVolumeSchedules,
 } from '@/lib/billing-shared/bhs-volume-schedule';
 import type { BillingBhsVolumeSchedule } from '@/lib/billing-shared/types';
-import { roundBillingAmount, resolveRateToInr } from '@/lib/billing-shared/currency-convert';
-import {
-  canonicalizeWchrSServiceCode,
-  collapseAdsEquipmentRules,
-  expandAdsEquipmentRulesAcrossValidity,
-} from '@/lib/billing-shared/ads-equipment-rules-validity';
+import { resolveRateToInr } from '@/lib/billing-shared/currency-convert';
+import { buildAdsEquipmentRulesPayload } from '@/lib/billing-shared/ads-equipment-rules-payload';
 import { sanitizeContractAircraftTypes } from './sanitizeContractAircraftTypes';
 import { type BhsPricingMode } from '@/lib/billing-shared/exclusive-bhs-concession';
 import {
@@ -919,47 +916,7 @@ export function ContractFormDialog({
         nextFlightConcessions.filoLifoChargesPercent = '';
       }
       const focusedPanel = sghaPanelForFocus(focusCondition);
-      const nextAdsEquipmentRules = collapseAdsEquipmentRules(
-        (record.adsEquipmentRules ?? []).map((rule) => {
-        const aircraftTypes = (rule.aircraftTypes ?? [])
-          .map((a) => String(a ?? '').trim().toUpperCase())
-          .filter(Boolean);
-        const legacy = rule.aircraftType?.trim().toUpperCase();
-        return {
-          serviceCode: canonicalizeWchrSServiceCode(rule.serviceCode) || rule.serviceCode || '',
-          freePerFlight: rule.freePerFlight,
-          freePerFlightNb:
-            rule.freePerFlightNb ??
-            (isWheelchairAdsService(rule.serviceCode) ? rule.freePerFlight : undefined),
-          freePerFlightWb:
-            rule.freePerFlightWb ??
-            (isWheelchairAdsService(rule.serviceCode) ? rule.freePerFlight : undefined),
-          alwaysChargeable: Boolean(rule.alwaysChargeable),
-          cumulativeMonthlyBasis: Boolean(rule.cumulativeMonthlyBasis),
-          includedForAds: rule.includedForAds !== false,
-          unitPriceINR:
-            rule.unitPriceINR != null && Number.isFinite(Number(rule.unitPriceINR))
-              ? roundBillingAmount(Number(rule.unitPriceINR))
-              : rule.unitPriceINR,
-          unitPriceUSD:
-            rule.unitPriceUSD != null && Number.isFinite(Number(rule.unitPriceUSD))
-              ? roundBillingAmount(Number(rule.unitPriceUSD))
-              : rule.unitPriceUSD,
-          uom: rule.uom ?? 'EA',
-          aircraftTypes:
-            aircraftTypes.length > 0
-              ? aircraftTypes
-              : legacy
-                ? [legacy]
-                : (record.aircraftTypes ?? [])
-                    .map((a) => String(a ?? '').trim().toUpperCase())
-                    .filter(Boolean),
-          effectiveMonth: undefined,
-          category: rule.category,
-          remarks: rule.remarks,
-        };
-      }),
-      );
+      const nextAdsEquipmentRules = prepareAdsEquipmentRulesForEditor(record);
       pdfTouchedRef.current = false;
       const nextContractPdf =
         record.contractPdfBase64 && record.contractPdfFileName
@@ -1399,44 +1356,13 @@ export function ContractFormDialog({
         validTo: c.validTo ? String(c.validTo).slice(0, 10) : undefined,
       }));
 
-      const adsRulesPayload = expandAdsEquipmentRulesAcrossValidity(
-        adsEquipmentRules,
-        form.priceValidFrom,
-        form.priceValidTo,
-      )
-        .map((rule) => {
-          const fromRule = (rule.aircraftTypes ?? [])
-            .map((a) => a.trim().toUpperCase())
-            .filter(Boolean);
-          const selectedAircraft = fromRule.length > 0 ? fromRule : aircraftTypes;
-          return {
-            serviceCode: canonicalizeWchrSServiceCode(rule.serviceCode) || String(rule.serviceCode ?? '').trim(),
-            freePerFlight: rule.freePerFlight,
-            freePerFlightNb: rule.freePerFlightNb,
-            freePerFlightWb: rule.freePerFlightWb,
-            alwaysChargeable: Boolean(rule.alwaysChargeable),
-            cumulativeMonthlyBasis:
-              !rule.alwaysChargeable &&
-              adsRuleHasFreeAllowance(rule) &&
-              Boolean(rule.cumulativeMonthlyBasis),
-            includedForAds: rule.includedForAds !== false,
-            unitPriceINR:
-              rule.unitPriceINR == null
-                ? undefined
-                : roundBillingAmount(Number(rule.unitPriceINR)),
-            unitPriceUSD:
-              rule.unitPriceUSD == null
-                ? undefined
-                : roundBillingAmount(Number(rule.unitPriceUSD)),
-            uom: String(rule.uom ?? '').trim() || 'EA',
-            aircraftTypes: selectedAircraft,
-            aircraftType: selectedAircraft.length === 1 ? selectedAircraft[0] : undefined,
-            effectiveMonth: undefined,
-            category: String(rule.category ?? '').trim() || form.category,
-            remarks: String(rule.remarks ?? '').trim() || undefined,
-          };
-        })
-        .filter((rule) => rule.serviceCode);
+      const adsRulesPayload = buildAdsEquipmentRulesPayload({
+        rules: adsEquipmentRules,
+        validFrom: form.priceValidFrom,
+        validTo: form.priceValidTo,
+        contractAircraftTypes: aircraftTypes,
+        contractCategory: form.category,
+      });
 
       const pdfPayload = !pdfTouchedRef.current
         ? {}
@@ -3342,8 +3268,9 @@ export function ContractFormDialog({
                 <div className="grid min-w-0 gap-4">
                   <ContractSection
                     title="ADS equipment rules"
-                    description={`${adsEquipmentRules.length} equipment rule${adsEquipmentRules.length === 1 ? '' : 's'} · BME equipment is ${billBmeEquipment ? 'billed' : 'not billed'} on ADS. Open to view or edit.`}
+                    description={`${adsEquipmentRules.length} equipment rule${adsEquipmentRules.length === 1 ? '' : 's'} · BME equipment is ${billBmeEquipment ? 'billed' : 'not billed'} on ADS.`}
                     collapsible
+                    dense
                     open={showAdsRules}
                     onOpenChange={setShowAdsRules}
                   >
@@ -3386,12 +3313,13 @@ export function ContractFormDialog({
 
                   <ContractSection
                     title="Contract clauses"
-                    description="Each clause can carry a percent, an amount, and the dates it applies. Annual rate increase uses those figures on the annex price."
+                    description="Each row is the term itself. Open it to edit the percent, amount, or dates."
+                    dense
                     bodyClassName={cn(
                       contractUi.scrollHidden,
                       presentation === 'page'
-                        ? 'max-h-[calc(100dvh-22rem)] min-h-[16rem]'
-                        : 'max-h-[30rem]',
+                        ? 'max-h-[calc(100dvh-14rem)] min-h-[20rem]'
+                        : 'max-h-[36rem]',
                     )}
                   >
                     <ContractClausesEditor

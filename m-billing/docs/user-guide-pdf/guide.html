@@ -259,18 +259,18 @@
     <li>Click <b>Add equipment</b> and choose the equipment or service.</li>
     <li><b>FOC</b>: how many are free on each flight. <b>Always bill</b>: tick when none are free.</li>
     <li>Choose the <b>UOM</b> (per service, per hour, and so on) and type the price in <b>INR</b> or <b>USD</b>.</li>
-    <li>In the small list under the equipment name, choose a <b>special condition</b> if the agreement has one.</li>
+    <li>Under the equipment name, tick every <b>special condition</b> that applies. A condition already saved is ticked when you open the contract.</li>
     <li>Click <b>Save changes</b>, then <b>Refresh</b> in Preparation.</li>
   </ol>
   <table>
     <tr><th style="width:36%">Special condition</th><th>What it does</th></tr>
-    <tr><td>No special condition</td><td>The FOC count applies to each flight.</td></tr>
+    <tr><td>No box ticked</td><td>The FOC count applies to each flight.</td></tr>
     <tr><td>A number free each month</td><td>Type the count. That many are free in the month across all the airline's flights. The earliest flights use them first.</td></tr>
     <tr><td>Free for the scheduled ground time</td><td>Time-based equipment is free from scheduled arrival to scheduled departure. Only the time beyond is charged.</td></tr>
-    <tr><td>Free at a remote bay / at a contact bay</td><td>Free when the flight used that kind of bay.</td></tr>
+    <tr><td>Free at a remote bay / at a contact bay</td><td>Free when the flight used that kind of bay. Tick only one of the two. With the scheduled ground time also ticked, that free time applies only at the ticked bay.</td></tr>
     <tr><td>Charged on request only</td><td>Never charged from the flight report. Bill it by hand when the airline asks for it.</td></tr>
   </table>
-  <figure><img src="screens/contract-ads-rules.png" alt="ADS equipment rules"><figcaption>Each equipment row has the special condition list under its name.</figcaption></figure>
+  <figure><img src="screens/contract-ads-rules.png" alt="ADS equipment rules"><figcaption>Each equipment row has a tick box for every special condition.</figcaption></figure>
   <div class="example"><div class="label">Real-life example</div>
     The agreement includes 6 wheelchairs a month in the handling price; more are charged at 2,289 each. On the wheelchair rule choose <b>A number free each month</b> and type 6. In a month the airline uses 9 wheelchairs. The first 6 are free and 3 are charged: 3 × 2,289 = <b>6,867</b>.
   </div>
@@ -329,8 +329,17 @@
 <section class="feature">
   <div class="tag">11 · Master</div>
   <h2>Rate cards</h2>
-  <p><b>Purpose.</b> Hold the prices: handling prices per airline and aircraft (BHS), and the station's adhoc rates.</p>
+  <p><b>Purpose.</b> Hold the prices: handling prices per airline and aircraft (BHS), the station's adhoc rates, and ADS equipment rules.</p>
   <p class="where"><b>Where:</b> Master → Rate cards</p>
+
+  <h3>ADS equipment rules</h3>
+  <ol>
+    <li>Open <b>ADS</b>. The first airline in A to Z order for this station is already selected.</li>
+    <li>Use <b>Airline</b> to switch. Type to filter by name or code. If the airline has more than one agreement, choose the agreement. The active agreement with the latest start date is selected first.</li>
+    <li>Edit the equipment table, including free quantity, always bill, prices, aircraft, cumulative monthly basis, Excel, and the two switches under the table.</li>
+    <li>Click <b>Save changes</b>.</li>
+  </ol>
+  <p>Generating an invoice and <b>Regenerate invoice</b> use these rules. The same rules stay on the airline's contract.</p>
 
   <h3>A separate price for additional, ad hoc or charter flights</h3>
   <ol>
@@ -349,7 +358,7 @@
 
   <h3>Aircraft that share a price</h3>
   <p>When a flight's aircraft has no price row, the system uses the price of another aircraft with the <b>same ICAO code</b> in Master → Aircraft Master. Use the <b>Missing ICAO</b> filter there to fill blank codes.</p>
-  <figure><img src="screens/rate-cards.png" alt="Rate cards"><figcaption>Rate cards at DEL: BHS, ADS and RAF.</figcaption></figure>
+  <figure><img src="screens/rate-cards.png" alt="Rate cards"><figcaption>Rate cards at DEL: BHS, ADS and RAF. ADS opens equipment rules for one airline.</figcaption></figure>
   <div class="example"><div class="label">Real-life example</div>
     An airline adds an extra Diwali flight outside its schedule. Its agreement prices extra flights at 1,75,000 instead of the scheduled 1,50,619. Add a BHS row for the aircraft with flight operation <b>Additional</b> and price 1,75,000. Operations mark the flight "Additional" on the flight report, and it is billed 1,75,000. Scheduled flights stay at 1,50,619.
   </div>

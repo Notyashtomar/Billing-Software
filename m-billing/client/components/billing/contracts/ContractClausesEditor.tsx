@@ -50,11 +50,17 @@ function clauseTypeName(clause: BillingContractClause): string {
   return clauseTypeLabel(clause.clauseType);
 }
 
-/** Annex numbers such as "1.5", "1.12" or "6." are not a name. */
+/** Annex numbers such as "3", "1.5" or "1.12" are not a name. */
 function withoutAnnexNumber(label: string): string {
-  return label
-    .replace(/^\d+(?:\.\d+)?[a-z]?(?:\s*&\s*\d+(?:\.\d+)?[a-z]?)?(?:[.)]\s*|\s+|$)/i, '')
-    .trim();
+  const trimmed = label.trim();
+  if (
+    trimmed.length <= 16 &&
+    /\d/.test(trimmed) &&
+    /^[\d.\s&a-z()/-]+$/i.test(trimmed)
+  ) {
+    return '';
+  }
+  return trimmed.replace(/^\d+(?:\.\d+)*[a-z]?\s*[.)]?\s*/i, '').trim();
 }
 
 /** The clause's own name, when it says more than the type. */
@@ -62,7 +68,45 @@ function clauseName(clause: BillingContractClause): string {
   const label = withoutAnnexNumber(clause.label?.trim() ?? '');
   if (!label) return '';
   if (label.toLowerCase() === clauseTypeName(clause).toLowerCase()) return '';
+  if (label.toLowerCase() === 'sgha annex term') return '';
   return label;
+}
+
+function isNamedClauseType(clause: BillingContractClause): boolean {
+  return CONTRACT_CLAUSE_EDITOR_TYPE_OPTIONS.some((option) => option.value === clause.clauseType);
+}
+
+/** A short subject when the saved label is only an annex number. */
+function topicFromBody(body: string): string | null {
+  const text = body.toLowerCase();
+  const topics: Array<[RegExp, string]> = [
+    [/excess baggage/, 'Excess baggage'],
+    [/wheelchair|\bwchr\b|\bwchs\b|\bwchc\b/, 'Wheelchair'],
+    [/return to ramp/, 'Return to ramp'],
+    [/technical landing/, 'Technical landing'],
+    [/cancell/, 'Cancellation'],
+    [/\bdelay\b/, 'Delay'],
+    [/stand-?\s*by/, 'Stand-by equipment'],
+    [/turnaround|comprehensive/, 'Handling rates'],
+    [/annual|cpi|rate increase/, 'Annual rate increase'],
+  ];
+  let best: { at: number; label: string } | null = null;
+  for (const [pattern, label] of topics) {
+    const at = text.search(pattern);
+    if (at >= 0 && (best == null || at < best.at)) best = { at, label };
+  }
+  return best?.label ?? null;
+}
+
+function clauseHeadline(clause: BillingContractClause): string {
+  const named = clauseName(clause);
+  if (named) return named;
+  if (isNamedClauseType(clause)) return clauseTypeName(clause);
+  const topic = topicFromBody(clause.body ?? '');
+  if (topic) return topic;
+  const body = (clause.body ?? '').replace(/\s+/g, ' ').trim();
+  if (!body) return 'Clause';
+  return body.length > 72 ? `${body.slice(0, 69).trim()}…` : body;
 }
 
 /** Percent, amount and dates in one short line for the collapsed row. */
@@ -190,8 +234,10 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
           const open = openRows.has(index);
           const typeName = clauseTypeName(clause);
           const name = clauseName(clause);
+          const headline = clauseHeadline(clause);
           const figures = clauseFigures(clause);
           const applies = appliesToSummary(clause.appliesTo);
+          const bodyText = clause.body?.replace(/\s+/g, ' ').trim() ?? '';
           const typeOptions = CONTRACT_CLAUSE_EDITOR_TYPE_OPTIONS.some(
             (option) => option.value === clause.clauseType,
           )
@@ -228,22 +274,27 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
                   />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="rounded-full bg-[color:var(--billing-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[color:var(--billing-accent-strong)]">
-                        {typeName}
+                      <span className="text-sm font-semibold text-[color:var(--billing-heading)]">
+                        {headline}
                       </span>
-                      {name ? (
-                        <span className="text-sm font-bold text-[color:var(--billing-heading)]">
-                          {name}
+                      {isNamedClauseType(clause) && name ? (
+                        <span className="rounded-full bg-[color:var(--billing-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--billing-accent-strong)]">
+                          {typeName}
                         </span>
                       ) : null}
                     </span>
-                    <span className="mt-1 block text-xs text-[color:var(--billing-text-muted)]">
+                    <span className="mt-0.5 block text-xs text-[color:var(--billing-text-muted)]">
                       Applies to {applies}
                       {figures ? ` · ${figures}` : ''}
                     </span>
-                    {!open ? (
-                      <span className="mt-0.5 block truncate text-xs text-[color:var(--billing-text-muted)]">
-                        {clause.body?.trim() || 'No clause text yet.'}
+                    {!open && bodyText ? (
+                      <span className="mt-0.5 block truncate text-xs text-[color:var(--billing-text-secondary)]">
+                        {bodyText}
+                      </span>
+                    ) : null}
+                    {!open && !bodyText ? (
+                      <span className="mt-0.5 block text-xs text-[color:var(--billing-text-muted)]">
+                        No clause text yet.
                       </span>
                     ) : null}
                   </span>
@@ -252,7 +303,7 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
                   type="button"
                   onClick={() => removeClause(index)}
                   disabled={disabled}
-                  aria-label={`Remove ${name || typeName}`}
+                  aria-label={`Remove ${headline}`}
                   title="Remove clause"
                   className={cn(billingUi.iconDanger, 'mt-0.5 shrink-0')}
                 >
