@@ -258,9 +258,9 @@ export function AdsUnbilledPage({ api }: Props) {
                     <td className="px-3 py-2">
                       {row.contractId ? (
                         <Link
-                          href={`/billing/contracts/${row.contractId}?tab=clauses`}
+                          href={`/billing/rate-cards?handling=ADS&customer=${encodeURIComponent(row.customerCode)}`}
                           className={billingUi.link}
-                          title={`Open ${row.contractNumber ?? 'the contract'} on ADS and Clauses`}
+                          title={`Open ADS equipment rules for ${row.customerCode}`}
                         >
                           {row.status === 'not_on_contract' ? 'Add to contract' : 'Open contract'}
                         </Link>

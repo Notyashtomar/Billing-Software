@@ -15,7 +15,7 @@ export function ContractEditorPage({ api, contractId }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isNew = contractId === 'new';
-  // `?tab=clauses` opens the editor on ADS and Clauses, e.g. from the ADS unbilled page.
+  // `?tab=clauses` opens the editor on ADS and Clauses.
   const tabParam = searchParams.get('tab');
   const initialTab =
     tabParam === 'general' ||

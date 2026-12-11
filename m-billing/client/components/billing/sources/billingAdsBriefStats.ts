@@ -2494,6 +2494,49 @@ function summarizeAdsUsageRows(
   };
 }
 
+export type AdsBriefUsageIndexRow = {
+  key: BillingAdsBriefKey;
+  label: string;
+  fullName: string;
+  aliases: readonly string[];
+  category: AdsBriefPaletteCategory;
+  engagements: number;
+  usedUnits: number;
+  chargedUnits: number;
+  uom: string;
+  engagementTime: string;
+};
+
+/** One pass over the loaded flights, then totals per equipment. Search must not rescan rows. */
+export function indexAdsBriefUsage(rows: readonly BillingSourceRow[]): AdsBriefUsageIndexRow[] {
+  const byKey = new Map<BillingAdsBriefKey, BillingSourceRow[]>();
+  for (const row of rows) {
+    const key = primaryBriefKey(row);
+    if (!key) continue;
+    const list = byKey.get(key);
+    if (list) list.push(row);
+    else byKey.set(key, [row]);
+  }
+  return BILLING_ADS_BRIEF_ITEMS.map((item) => {
+    const totals = summarizeAdsUsageRows(byKey.get(item.key) ?? [], {
+      key: item.key,
+      label: item.fullName || item.label,
+    });
+    return {
+      key: item.key,
+      label: item.label,
+      fullName: item.fullName,
+      aliases: item.aliases,
+      category: BILLING_ADS_BRIEF_PALETTE_CATEGORY[item.key],
+      engagements: totals.engagements,
+      usedUnits: totals.usedUnits,
+      chargedUnits: totals.chargedUnits,
+      uom: totals.uom,
+      engagementTime: totals.engagementTime,
+    };
+  });
+}
+
 function equipmentIdentityCompacts(...values: Array<string | null | undefined>): Set<string> {
   const names = new Set<string>();
   for (const value of values) {

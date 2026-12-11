@@ -29,8 +29,9 @@ import {
 import { ContractClausesEditor } from './ContractClausesEditor';
 import { ContractAircraftTypePicker } from './ContractAircraftTypePicker';
 import { ContractPdfPanel, type ContractPdfState } from './ContractPdfPanel';
+import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import type { BillingApi, EquipmentMasterRecord } from '@/lib/billing-api';
+import type { BillingApi } from '@/lib/billing-api';
 import type {
   BillingContract,
   BillingContractAdsEquipmentRule,
@@ -39,7 +40,6 @@ import type {
   BillingContractFortnightMonthRate,
   BillingCustomer,
   BillingExchangeRate,
-  BillingServiceCatalogItem,
 } from '@/lib/billing-shared/types';
 import type { ContractCategory } from '@/lib/billing-shared/enums';
 import { formatBillingDate } from '@/lib/billing-shared/billing-date-format';
@@ -58,15 +58,12 @@ import {
   fetchAdvanceAircraftMasterTypes,
   fetchContractAircraftTypeOptions,
 } from '@/lib/billing-shared/contract-aircraft-types';
-import { ContractAdsEquipmentRulesEditor } from './ContractAdsEquipmentRulesEditor';
-import { prepareAdsEquipmentRulesForEditor } from './adsEquipmentRulesEditorState';
 import { ContractBhsVolumeEditor } from './ContractBhsVolumeEditor';
 import {
   validateBhsVolumeSchedules,
 } from '@/lib/billing-shared/bhs-volume-schedule';
 import type { BillingBhsVolumeSchedule } from '@/lib/billing-shared/types';
 import { resolveRateToInr } from '@/lib/billing-shared/currency-convert';
-import { buildAdsEquipmentRulesPayload } from '@/lib/billing-shared/ads-equipment-rules-payload';
 import { sanitizeContractAircraftTypes } from './sanitizeContractAircraftTypes';
 import { type BhsPricingMode } from '@/lib/billing-shared/exclusive-bhs-concession';
 import {
@@ -429,7 +426,7 @@ type Props = {
   record?: BillingContract | null;
   /** SGHA charge key to scroll into view when the dialog opens. */
   focusCondition?: string | null;
-  /** Tab to show first. `clauses` also opens the ADS equipment rules. */
+  /** Tab to show first. `clauses` opens Contract clauses. */
   initialTab?: 'general' | 'aircraft' | 'sgha' | 'clauses' | 'document' | null;
   /** `page` renders a full screen with a sidebar. `dialog` keeps the window. */
   presentation?: 'dialog' | 'page';
@@ -480,8 +477,6 @@ export function ContractFormDialog({
   const [showDelayCharges, setShowDelayCharges] = useState(false);
   const [showSplitTurnaround, setShowSplitTurnaround] = useState(false);
   const [showVolumeRates, setShowVolumeRates] = useState(false);
-  /** The ADS equipment table is long, so it starts closed on the ADS and Clauses tab. */
-  const [showAdsRules, setShowAdsRules] = useState(false);
   const [adsEquipmentRules, setAdsEquipmentRules] = useState<BillingContractAdsEquipmentRule[]>(
     [],
   );
@@ -518,8 +513,6 @@ export function ContractFormDialog({
   >(defaultFortnightRanges(2));
   const [fortnightMonthRates, setFortnightMonthRates] = useState<FortnightMonthRateForm[]>([]);
   const [roeEditor, setRoeEditor] = useState<FortnightMonthRateForm | null>(null);
-  const [adsServices, setAdsServices] = useState<BillingServiceCatalogItem[]>([]);
-  const [equipmentMaster, setEquipmentMaster] = useState<EquipmentMasterRecord[]>([]);
   const [roe, setRoe] = useState<BillingExchangeRate | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -831,25 +824,6 @@ export function ContractFormDialog({
     }
   }, [api]);
 
-  const loadAdsServices = useCallback(async () => {
-    try {
-      const res = await api.listServiceCatalog();
-      const data = res.data as { items?: BillingServiceCatalogItem[] };
-      setAdsServices(data.items ?? []);
-    } catch {
-      setAdsServices([]);
-    }
-  }, [api]);
-
-  const loadEquipmentMaster = useCallback(async () => {
-    try {
-      const res = await api.listEquipmentMaster();
-      setEquipmentMaster(res.data ?? []);
-    } catch {
-      setEquipmentMaster([]);
-    }
-  }, [api]);
-
   const loadAdvanceAircraftCatalog = useCallback(async () => {
     setLoadingAdvanceCatalog(true);
     try {
@@ -881,10 +855,7 @@ export function ContractFormDialog({
     if (!visible) return;
     setError('');
     setActiveTab(focusCondition ? 'sgha' : initialTab ?? 'general');
-    if (!focusCondition && initialTab === 'clauses') setShowAdsRules(true);
     void loadCustomers();
-    void loadAdsServices();
-    void loadEquipmentMaster();
     void loadAdvanceAircraftCatalog();
     if (record) {
       const nextSelectedAircraftTypes = sanitizeContractAircraftTypes(record.aircraftTypes ?? []);
@@ -916,7 +887,7 @@ export function ContractFormDialog({
         nextFlightConcessions.filoLifoChargesPercent = '';
       }
       const focusedPanel = sghaPanelForFocus(focusCondition);
-      const nextAdsEquipmentRules = prepareAdsEquipmentRulesForEditor(record);
+      const nextAdsEquipmentRules = record.adsEquipmentRules ?? [];
       pdfTouchedRef.current = false;
       const nextContractPdf =
         record.contractPdfBase64 && record.contractPdfFileName
@@ -1164,7 +1135,7 @@ export function ContractFormDialog({
       );
     }
     setAvailableAircraftTypes([]);
-  }, [visible, record, focusCondition, initialTab, loadCustomers, loadAdsServices, loadEquipmentMaster, loadAdvanceAircraftCatalog]);
+  }, [visible, record, focusCondition, initialTab, loadCustomers, loadAdvanceAircraftCatalog]);
 
   useEffect(() => {
     if (!visible || !focusCondition) return;
@@ -1243,14 +1214,6 @@ export function ContractFormDialog({
       .map((value) => value.trim().toUpperCase())
       .filter(Boolean);
     setSelectedAircraftTypes(normalized);
-    if (normalized.length === 0) return;
-    setAdsEquipmentRules((rules) =>
-      rules.map((rule) => ({
-        ...rule,
-        aircraftTypes: [...normalized],
-        aircraftType: normalized.length === 1 ? normalized[0] : undefined,
-      })),
-    );
   };
 
   const handleFortnightPartCountChange = (value: string) => {
@@ -1356,14 +1319,6 @@ export function ContractFormDialog({
         validTo: c.validTo ? String(c.validTo).slice(0, 10) : undefined,
       }));
 
-      const adsRulesPayload = buildAdsEquipmentRulesPayload({
-        rules: adsEquipmentRules,
-        validFrom: form.priceValidFrom,
-        validTo: form.priceValidTo,
-        contractAircraftTypes: aircraftTypes,
-        contractCategory: form.category,
-      });
-
       const pdfPayload = !pdfTouchedRef.current
         ? {}
         : contractPdf
@@ -1379,13 +1334,6 @@ export function ContractFormDialog({
               contractPdfBase64: '',
               contractPdfUploadedAt: undefined as string | undefined,
             };
-      if (adsRulesPayload.some((rule) => (rule.aircraftTypes?.length ?? 0) === 0)) {
-        setError('Select at least one aircraft for each ADS equipment rule.');
-        setActiveTab('clauses');
-        setShowAdsRules(true);
-        setSaving(false);
-        return;
-      }
       const incompleteConditionalRoe = conditionalExchangeRates.some((row) => {
         const hasRate = String(row.rate).trim() !== '';
         const hasService = row.categories.length > 0;
@@ -1478,15 +1426,11 @@ export function ContractFormDialog({
           aircraftTypes,
           conditionalCharges,
           chargeTiers: parseChargeTiersForm(chargeTiers),
-          chargeUnlistedAdsAtTariff,
           cancellationWithinHours: normalizedCancellationWithinHours,
           clauses: clausePayload,
-          adsBillingEnabled: adsRulesPayload.length > 0,
-          billBmeEquipment,
           inrUsdInvoiceEnabled,
           inrUsdInvoiceCategories: inrUsdInvoiceEnabled ? inrUsdInvoiceCategories : [],
           conditionalExchangeRates: conditionalRoePayload(conditionalExchangeRates),
-          adsEquipmentRules: adsRulesPayload,
           bhsVolumeSchedules: volumePayload,
           bhsConcessionCoverage,
           adsConcessionCoverage: adsRoyaltySeparate ? adsConcessionCoverage : null,
@@ -1530,15 +1474,11 @@ export function ContractFormDialog({
           aircraftTypes,
           conditionalCharges,
           chargeTiers: parseChargeTiersForm(chargeTiers),
-          chargeUnlistedAdsAtTariff,
           cancellationWithinHours: normalizedCancellationWithinHours,
           clauses: clausePayload,
-          adsBillingEnabled: adsRulesPayload.length > 0,
-          billBmeEquipment,
           inrUsdInvoiceEnabled,
           inrUsdInvoiceCategories: inrUsdInvoiceEnabled ? inrUsdInvoiceCategories : [],
           conditionalExchangeRates: conditionalRoePayload(conditionalExchangeRates),
-          adsEquipmentRules: adsRulesPayload,
           bhsVolumeSchedules: volumePayload,
           bhsConcessionCoverage,
           adsConcessionCoverage: adsRoyaltySeparate ? adsConcessionCoverage : null,
@@ -1594,7 +1534,7 @@ export function ContractFormDialog({
     {
       value: 'clauses',
       label: 'ADS and Clauses',
-      hint: 'ADS rules & clauses',
+      hint: 'Contract clauses',
       short: 'C',
     },
     {
@@ -3266,51 +3206,20 @@ export function ContractFormDialog({
 
               <TabsContent value="clauses" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
                 <div className="grid min-w-0 gap-4">
-                  <ContractSection
-                    title="ADS equipment rules"
-                    description={`${adsEquipmentRules.length} equipment rule${adsEquipmentRules.length === 1 ? '' : 's'} · BME equipment is ${billBmeEquipment ? 'billed' : 'not billed'} on ADS.`}
-                    collapsible
-                    dense
-                    open={showAdsRules}
-                    onOpenChange={setShowAdsRules}
-                  >
-                    <ContractAdsEquipmentRulesEditor
-                      rules={adsEquipmentRules}
-                      onChange={setAdsEquipmentRules}
-                      aircraftTypes={selectedAircraftTypes}
-                      services={adsServices}
-                      equipmentMaster={equipmentMaster}
-                      airlineName={selectedCustomer?.name || record?.customerName || ''}
-                      airlineCode={form.customerCode}
-                      validFrom={form.priceValidFrom}
-                      validTo={form.priceValidTo}
-                      rateToInr={resolvedRoeRate}
-                      roeHint=""
-                      disabled={saving}
-                    />
-                    <div className="mt-4 border-t border-slate-200 pt-4">
-                      <p className="mb-2 text-xs font-medium text-slate-500">
-                        BME lines stay on the flight. They are left out of ADS invoices unless this is turned on.
-                      </p>
-                      <ContractToggleCard
-                        checked={billBmeEquipment}
-                        disabled={saving}
-                        onChange={setBillBmeEquipment}
-                        title="Bill BME equipment on ADS"
-                        description="Covers Ground Power Unit (BME), Air Conditioner Unit (BME), and Water Cart (BME). Off by default."
-                      />
-                      <div className="mt-3">
-                        <ContractToggleCard
-                          checked={chargeUnlistedAdsAtTariff}
-                          disabled={saving}
-                          onChange={setChargeUnlistedAdsAtTariff}
-                          title="Charge equipment not in this table at the station tariff"
-                          description="Off by default: equipment used on a flight and not listed above is free. Turn it on to charge it at the adhoc rate saved for this station, when a rate with exactly that name exists. Equipment with no such rate stays free."
-                        />
-                      </div>
-                    </div>
-                  </ContractSection>
-
+                  <p className="text-sm text-slate-600">
+                    Equipment prices and free quantities are edited on{' '}
+                    <Link
+                      href={`/billing/rate-cards?handling=ADS${
+                        form.customerCode
+                          ? `&customer=${encodeURIComponent(form.customerCode)}`
+                          : ''
+                      }`}
+                      className="font-semibold text-[color:var(--billing-secondary)] hover:underline"
+                    >
+                      Rate cards → ADS
+                    </Link>
+                    .
+                  </p>
                   <ContractSection
                     title="Contract clauses"
                     description="Each row is the term itself. Open it to edit the percent, amount, or dates."

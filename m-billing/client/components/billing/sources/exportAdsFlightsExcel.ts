@@ -156,13 +156,13 @@ export async function exportAdsFlightsToExcel(
 
     const engagement = paletteActive
       ? labelValueEntries(formatAdsFlightEngagementEntries(scoped))
-      : 'Check palette equipment';
+      : 'Select an equipment';
     const bhsIncluded = paletteActive
       ? labelCountEntries(formatAdsFlightBhsIncludedEntries(scoped))
-      : 'Check palette equipment';
+      : 'Select an equipment';
     const charged = paletteActive
       ? labelCountEntries(formatAdsFlightChargedEntries(scoped))
-      : 'Check palette equipment';
+      : 'Select an equipment';
 
     sheet.addRow([
       prepStatusLabel(row),

@@ -115,6 +115,21 @@ export function listStationAdsRuleAirlines(input: {
   });
 }
 
+/** First airline in A–Z order that still has an active agreement. */
+export function defaultAdsRuleAirline(
+  airlines: AdsRuleAirlineOption[],
+  contracts: Array<{ customerCode?: string | null; status?: string | null }>,
+): string {
+  const activeCodes = new Set(
+    contracts
+      .filter((contract) => String(contract.status ?? '').trim().toLowerCase() === 'active')
+      .map((contract) => String(contract.customerCode ?? '').trim().toUpperCase())
+      .filter(Boolean),
+  );
+  const active = airlines.find((row) => activeCodes.has(row.customerCode));
+  return active?.customerCode ?? airlines[0]?.customerCode ?? '';
+}
+
 type AdsRuleContractPick = {
   customerCode: string;
   status: string;

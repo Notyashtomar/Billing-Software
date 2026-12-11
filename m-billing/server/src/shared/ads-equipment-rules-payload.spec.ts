@@ -1,5 +1,6 @@
 import {
   buildAdsEquipmentRulesPayload,
+  defaultAdsRuleAirline,
   listStationAdsRuleAirlines,
   pickAdsRuleContract,
 } from '../../../../m-platform/client/lib/billing-shared/ads-equipment-rules-payload';
@@ -22,6 +23,22 @@ describe('ADS equipment rules payload', () => {
 
     expect(airlines.map((row) => row.name)).toEqual(['Air India', 'IndiGo', 'spicejet']);
     expect(airlines[0]?.customerCode).toBe('AI');
+  });
+
+  it('defaults to the first active airline, skipping an earlier expired name', () => {
+    const airlines = listStationAdsRuleAirlines({
+      customers: [
+        { customerCode: 'KA', name: 'Aero Nomad Airlines' },
+        { customerCode: 'AI', name: 'Air India' },
+      ],
+      contracts: [{ customerCode: 'KA' }, { customerCode: 'AI' }],
+    });
+    const contracts = [
+      { customerCode: 'KA', status: 'expired' },
+      { customerCode: 'AI', status: 'active' },
+    ];
+
+    expect(defaultAdsRuleAirline(airlines, contracts)).toBe('AI');
   });
 
   it('picks the active agreement, then the latest start date', () => {

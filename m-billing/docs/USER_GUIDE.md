@@ -13,6 +13,7 @@ Last updated: 11 December 2026
 - [Contract editor](#contract-editor)
 - [Price revision](#price-revision)
 - [Rate cards](#rate-cards)
+- [ADS usage](#ads-usage)
 - [ADS unbilled usage](#ads-unbilled-usage)
 - [Other charges](#other-charges)
 - [Payments](#payments)
@@ -134,16 +135,15 @@ Technical handling charges and Return to ramp each have a second box, **With cha
 
 ### ADS and Clauses
 
-- **ADS equipment rules** starts closed. The header shows how many rules there are and whether BME equipment is billed. Click it to open the table.
-- Equipment that is not in this table is free, unless you turn on **Charge equipment not in this table at the station tariff** (below). Use [ADS unbilled usage](#ads-unbilled-usage) to find what is being used for free.
-- **Bill BME equipment on ADS** is inside this section, below the table.
-- **Contract clauses** shows each term by its subject, such as Handling rates or Return to ramp, then what it applies to. Rows are not numbered. Click a line to edit it. **Add clause** opens a new one. The equipment rules start closed so the clauses are on screen.
+Equipment prices, free quantities, **Bill BME equipment on ADS**, and **Charge equipment not in this table at the station tariff** are edited on [Rate cards](#rate-cards) → **ADS**.
+
+- **Contract clauses** shows each term by its subject, such as Handling rates or Return to ramp, then what it applies to. Rows are not numbered. Click a line to edit it. **Add clause** opens a new one.
 - Ferry flight, Technical landing, Return to ramp, and Stand-by equipment are not listed as clauses. Their percentages are entered on the SGHA tab.
 - A clause of type **Annual rate increase (CPI)** with a percent and a start date raises BHS handling rates by that percent from that date, then once a year until the end date. Equipment rates are not raised. A price row that starts on or after that date already includes the increase then in force.
 
 #### Special condition on an equipment rule
 
-Under each equipment name there is a tick box for each special condition. Tick every condition that applies. A condition already saved on a rule is ticked when you open the contract, at every station.
+Open [Rate cards](#rate-cards) → **ADS** and choose the airline. Under each equipment name there is a tick box for each special condition. Tick every condition that applies. A condition already saved on a rule is ticked when you open that airline, at every station.
 
 | Choice | What it does |
 | --- | --- |
@@ -160,7 +160,7 @@ Under each equipment name there is a tick box for each special condition. Tick e
 
 #### Charge equipment not in this table at the station tariff
 
-Off by default. Turn it on when the contract says services outside the agreement are charged at the handler's standard rates.
+Off by default. Turn it on from [Rate cards](#rate-cards) → **ADS**, under the equipment table, when the contract says services outside the agreement are charged at the handler's standard rates.
 
 - Equipment used on a flight and not in the table is then charged at the station adhoc rate, when a rate with **exactly the same name** is saved for the station. See [Rate cards](#rate-cards) for where those rates are kept.
 - A near name is not enough. "Baggage Freight Loader" is not charged from a rate named "Conveyor belt loader".
@@ -210,11 +210,11 @@ Open **BHS** or **RAF** for prices. The price table fills the rest of the screen
 
 ### ADS equipment rules
 
-Open **ADS**. The first airline in A to Z order for this station is selected. Use the **Airline** list at the top to switch, and type to filter by name or code. If that airline has more than one agreement, choose the agreement as well. The active agreement with the latest start date is selected first.
+Open **ADS**. The first airline in A to Z order that has an active agreement is selected. An expired agreement is not opened on its own. Use the **Airline** list at the top to switch, and type to filter by name or code. If that airline has more than one agreement, choose the agreement as well. The active agreement with the latest start date is selected first. **Handling types**, the agreement, **Cumulative monthly basis**, Excel, **Add equipment**, the airline list, and the **i** button share one line at the top. Hover **i** to read how these rules are used on an invoice.
 
-The equipment table is the same one as on the contract: free quantity, always bill, unit, prices, aircraft, cumulative monthly basis, Excel export and upload, and **Add equipment**. **Bill BME equipment on ADS** and **Charge equipment not in this table at the station tariff** sit under the table.
+The equipment table starts on the next line and fills the screen, so several equipment lines are on screen at once. It is the same table as on the contract: free quantity, always bill, unit, prices, aircraft, cumulative monthly basis, Excel export and upload, and **Add equipment**. Scroll down for **Bill BME equipment on ADS**, **Charge equipment not in this table at the station tariff**, and **Save changes**.
 
-Click **Save changes**. Generating an invoice and **Regenerate invoice** both use the rules you save here. The contract page still shows the same rules.
+Generating an invoice and **Regenerate invoice** both use the rules you save here.
 
 ### Aircraft that share a price
 
@@ -241,6 +241,21 @@ Choose **RAF** on the Rate cards page to see **Adhoc rates for this station**.
 - They are also the station tariff for a contract that has **Charge equipment not in this table at the station tariff** turned on.
 - A rate marked Template is shared by every station. Editing it saves a copy for your station only.
 
+## ADS usage
+
+**Where:** Billed Services → ADS
+
+Shows the equipment, services, and manpower used on flights in the dates you search.
+
+1. Set **From**, **To**, and the airline, then click **Search**.
+2. Read **Flights**, **Equipment in use**, and **Chargeable** on the same line as the search box.
+3. The list starts on **In use**. **Motorised**, **Non-motorised**, and **Manpower** show only that group. **Used** is how much was used. **Chargeable** is what can be billed after the free allowance.
+4. Type an equipment name in **Find equipment**. The list filters as you type.
+5. Select a name. The strip under the list shows the unit, how many times it was used, the engagement time, the agreement price, and whether that name is on the airline’s ADS equipment rules.
+6. The flight table below then shows, for that equipment only, how it was used, what is included in BHS, and what is charged.
+
+Flight-type counts such as passenger, freighter, and domestic are not on this page.
+
 ## ADS unbilled usage
 
 **Where:** Billed Services → ADS unbilled
@@ -256,8 +271,8 @@ Shows equipment and services that were used on flights and priced at zero.
 4. Filter by airline, or type an equipment name.
 5. Read the **Station tariff** column. It shows the adhoc rate saved under exactly that name, or "No rate with this name".
 6. Decide how to charge it:
-   - **Add to contract** opens the airline's contract on ADS and Clauses with the equipment table open. Add the rule and its price there, and save.
-   - Or turn on **Charge equipment not in this table at the station tariff** on that contract. Every unlisted item with a rate is then charged at the rate shown.
+   - **Add to contract** opens Rate cards → ADS for that airline. Add the rule and its price there, and save.
+   - Or turn on **Charge equipment not in this table at the station tariff** on that same page. Every unlisted item with a rate is then charged at the rate shown.
 7. Go back to Preparation and click **Refresh** to re-price open flights.
 
 Some items are free on purpose, such as chocks and cones. This page shows what is unbilled so you can decide. It does not change any price by itself.
@@ -379,6 +394,11 @@ Newest first. One line per change that a user would notice.
 
 | Date | Page | Change |
 | --- | --- | --- |
+| 11 Dec 2026 | ADS usage | The flight-type tiles and colour chips are gone. Equipment in use, chargeable counts, the agreement price, and whether the name is on the ADS rules are on one list. Finding an equipment no longer lags. |
+| 11 Dec 2026 | Rate cards, ADS | Handling types, the agreement, and the equipment buttons share one line. The table starts under that line. |
+| 11 Dec 2026 | Rate cards, ADS | The equipment table fills the screen. Scroll for Bill BME, the station tariff switch, and Save changes. |
+| 11 Dec 2026 | Rate cards, ADS | Opening ADS shows the first airline that still has an active agreement. |
+| 11 Dec 2026 | Contract editor, ADS and Clauses | The equipment rules table is no longer on this tab. Edit it on Rate cards → ADS. |
 | 11 Dec 2026 | Rate cards | ADS opens the equipment rules for one airline. The airline list is A to Z, and the first airline is selected. Saving updates the contract that invoices use. |
 | 11 Dec 2026 | Contract editor, ADS and Clauses | Special conditions are tick boxes. More than one can be ticked, and a condition already saved shows as ticked. |
 | 10 Dec 2026 | Contract editor, ADS and Clauses | Each clause is titled by its subject. The equipment rules and clause headings are shorter so the list starts higher. |

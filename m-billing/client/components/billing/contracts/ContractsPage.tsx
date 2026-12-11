@@ -2377,12 +2377,15 @@ export function RateCardsPage({ api }: Props) {
   };
 
   const rateSheetLanding = navLevel === 'airlines';
+  // ADS equipment rules size their own table to the bottom of the window.
+  // The save controls sit under that table, so this page can scroll to them.
+  const lockRateSheet = rateSheetLanding && selectedHandling !== 'ADS';
 
   return (
     <div
       className={cn(
         'contract-workspace w-full space-y-0',
-        rateSheetLanding &&
+        lockRateSheet &&
           'flex h-[calc(100dvh-7.05rem)] max-h-[calc(100dvh-7.05rem)] min-h-0 flex-col overflow-hidden',
       )}
     >
@@ -2392,7 +2395,7 @@ export function RateCardsPage({ api }: Props) {
         title="Rate cards"
         subtitle={
           selectedHandling === 'ADS' && navLevel === 'airlines'
-            ? 'Airline equipment rules'
+            ? undefined
             : 'Handling → airline → aircraft period → service prices.'
         }
         actions={
@@ -2460,7 +2463,7 @@ export function RateCardsPage({ api }: Props) {
         }
       />
 
-      <div className={cn(rateSheetLanding && 'flex min-h-0 flex-1 flex-col')}>
+      <div className={cn(lockRateSheet && 'flex min-h-0 flex-1 flex-col')}>
       <PriceCardHandlingSection
         api={api}
         customers={customers}

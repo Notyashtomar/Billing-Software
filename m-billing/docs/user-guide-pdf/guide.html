@@ -250,10 +250,10 @@
 </section>
 
 <section class="feature">
-  <div class="tag">8 · Master → Contracts → ADS and Clauses</div>
+  <div class="tag">8 · Master → Rate cards → ADS</div>
   <h2>ADS equipment rules and special conditions</h2>
   <p><b>Purpose.</b> Say which equipment and services are charged to the airline, at what price, and how many are free.</p>
-  <p class="where"><b>Where:</b> Master → Contracts → Edit → <b>ADS and Clauses</b> → click <b>ADS equipment rules</b> to open the table</p>
+  <p class="where"><b>Where:</b> Master → Rate cards → <b>ADS</b></p>
   <h3>Steps</h3>
   <ol>
     <li>Click <b>Add equipment</b> and choose the equipment or service.</li>
@@ -277,14 +277,14 @@
 </section>
 
 <section class="feature">
-  <div class="tag">9 · Master → Contracts → ADS and Clauses</div>
+  <div class="tag">9 · Master → Rate cards → ADS</div>
   <h2>Station tariff for equipment not on the contract</h2>
   <p><b>Purpose.</b> Equipment used on a flight and not listed in the contract is free. Turn this switch on when the agreement says services outside it are charged at the handler's standard rates.</p>
-  <p class="where"><b>Where:</b> Master → Contracts → Edit → ADS and Clauses → below the equipment table → <b>Charge equipment not in this table at the station tariff</b></p>
+  <p class="where"><b>Where:</b> Master → Rate cards → <b>ADS</b> → below the equipment table → <b>Charge equipment not in this table at the station tariff</b></p>
   <h3>Steps</h3>
   <ol>
     <li>First open <b>Billed Services → ADS unbilled</b> and read the <b>Station tariff</b> column, to see what would be charged (section 12).</li>
-    <li>Open the airline's contract → <b>ADS and Clauses</b> → open <b>ADS equipment rules</b>.</li>
+    <li>Open <b>Master → Rate cards → ADS</b> and choose the airline.</li>
     <li>Scroll below the table and tick <b>Charge equipment not in this table at the station tariff</b>.</li>
     <li>Click <b>Save changes</b>, then <b>Refresh</b> in Preparation.</li>
   </ol>
@@ -334,10 +334,9 @@
 
   <h3>ADS equipment rules</h3>
   <ol>
-    <li>Open <b>ADS</b>. The first airline in A to Z order for this station is already selected.</li>
+    <li>Open <b>ADS</b>. The first airline in A to Z order that has an active agreement is already selected. An expired agreement is not opened on its own.</li>
     <li>Use <b>Airline</b> to switch. Type to filter by name or code. If the airline has more than one agreement, choose the agreement. The active agreement with the latest start date is selected first.</li>
-    <li>Edit the equipment table, including free quantity, always bill, prices, aircraft, cumulative monthly basis, Excel, and the two switches under the table.</li>
-    <li>Click <b>Save changes</b>.</li>
+    <li>Edit the equipment table. Handling types, the agreement, and the equipment buttons share one line, and the table starts under that line. Scroll down for the two switches and <b>Save changes</b>.</li>
   </ol>
   <p>Generating an invoice and <b>Regenerate invoice</b> use these rules. The same rules stay on the airline's contract.</p>
 
@@ -365,6 +364,17 @@
 </section>
 
 <section class="feature">
+  <div class="tag">12 · Billed Services</div>
+  <h2>ADS usage</h2>
+  <p><b>Purpose.</b> See which equipment was used, what is chargeable, and whether the airline’s agreement lists it.</p>
+  <p class="where"><b>Where:</b> Billed Services → ADS</p>
+  <ol>
+    <li>Set the dates and the airline, then click <b>Search</b>.</li>
+    <li>Read <b>Flights</b>, <b>Equipment in use</b>, and <b>Chargeable</b> beside the search box. The list opens on <b>In use</b>.</li>
+    <li>Select a name. The strip shows the unit, how many times it was used, the agreement price, and whether it is on the ADS equipment rules. The flights below then show how that equipment was used and what is charged.</li>
+  </ol>
+  <p>Flight-type counts such as passenger and freighter are not on this page. Type a name in <b>Find equipment</b> to filter the list.</p>
+
   <div class="tag">12 · Billed Services</div>
   <h2>ADS unbilled usage</h2>
   <p><b>Purpose.</b> Find equipment and services that were used on flights and charged nothing, so you can decide whether to charge them.</p>

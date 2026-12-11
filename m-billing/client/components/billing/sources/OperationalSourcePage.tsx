@@ -19,7 +19,7 @@ import { SetDefaultBillingMonthButton } from '../SetDefaultBillingMonthButton';
 import { BillingDataTable } from '../BillingDataTable';
 import { BillingTableHeaderFilter } from '../BillingTableHeaderFilter';
 import { AdsRemarksCheckPanel } from './AdsRemarksCheckPanel';
-import { BillingAdsBriefStatsBar } from './BillingAdsBriefStatsBar';
+import { AdsUsageBoard } from './AdsUsageBoard';
 import { BillingRafEquipmentPaletteBar } from './BillingRafEquipmentPaletteBar';
 import { BillingScheduledFlightsStatsBar } from './BillingScheduledFlightsStatsBar';
 import { BillingMaasStatsBar } from './BillingMaasStatsBar';
@@ -53,12 +53,8 @@ import {
   type BillingScheduledFlightStatKey,
 } from './billingScheduledFlightStats';
 import {
-  computeBillingAdsBriefStats,
-  BILLING_ADS_BRIEF_KEYS,
-  uomsForAdsBrief,
-  computeBillingAdsWchBreakdown,
-  EMPTY_BILLING_ADS_WCH_BREAKDOWN,
   countUniqueAdsFlights,
+  indexAdsBriefUsage,
   billingAdsFlightKey,
   adsRowOperationalQuantity,
   adsRowMatchesEquipmentMaster,
@@ -86,7 +82,9 @@ import {
   scheduledFlightPaxFreight,
   scheduledFlightTypeOfHandling,
 } from './billingScheduledFlightDisplay';
-import type { BillingApi, EquipmentMasterRecord } from '@/lib/billing-api';
+import type { BillingApi } from '@/lib/billing-api';
+import type { BillingContract, BillingContractAdsEquipmentRule } from '@/lib/billing-shared/types';
+import { pickAdsRuleContract } from '@/lib/billing-shared/ads-equipment-rules-payload';
 import { useSourcePageWorkspace } from '@/lib/billing-workspace/use-source-page-workspace';
 import {
   getBillingWorkspacePageSlice,
@@ -244,7 +242,7 @@ function adsEngagementFilterLabel(
   const flightKey = billingAdsFlightKey(row) || adsLineKey(row);
   const lines = linesByFlightKey.get(flightKey) ?? [];
   if (adsBriefFilters.size === 0) {
-    if (!linesAlreadyScoped) return 'Check palette equipment';
+    if (!linesAlreadyScoped) return 'Select an equipment';
   }
   const scoped =
     adsBriefFilters.size === 0
@@ -362,7 +360,7 @@ function adsBhsIncludedFilterLabel(
 ): string {
   const flightKey = billingAdsFlightKey(row) || adsLineKey(row);
   const lines = linesByFlightKey.get(flightKey) ?? [];
-  if (adsBriefFilters.size === 0 && !linesAlreadyScoped) return 'Check palette equipment';
+  if (adsBriefFilters.size === 0 && !linesAlreadyScoped) return 'Select an equipment';
   const scoped =
     adsBriefFilters.size === 0
       ? lines
@@ -380,7 +378,7 @@ function adsChargedFilterLabel(
 ): string {
   const flightKey = billingAdsFlightKey(row) || adsLineKey(row);
   const lines = linesByFlightKey.get(flightKey) ?? [];
-  if (adsBriefFilters.size === 0 && !linesAlreadyScoped) return 'Check palette equipment';
+  if (adsBriefFilters.size === 0 && !linesAlreadyScoped) return 'Select an equipment';
   const scoped =
     adsBriefFilters.size === 0
       ? lines
@@ -626,20 +624,6 @@ function rafLineKey(row: BillingSourceRow): string {
  * ALL its lines are already in preparation. Underlying lines are still what gets
  * ingested (billing stays per equipment line).
  */
-function uniqueAdsFlightRows(lines: BillingSourceRow[]): BillingSourceRow[] {
-  const seen = new Set<string>();
-  const flights: BillingSourceRow[] = [];
-  for (const line of lines) {
-    const key =
-      billingAdsFlightKey(line) ||
-      String(line.sourceRef.serialNo ?? line.sourceRef.usageRowId ?? '');
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    flights.push(line);
-  }
-  return flights;
-}
-
 function groupAdsRowsByFlight(lines: BillingSourceRow[]): BillingSourceRow[] {
   const groups = new Map<string, BillingSourceRow[]>();
   for (const line of lines) {
@@ -840,7 +824,7 @@ export function OperationalSourcePage({ api, config }: Props) {
     itemNo: string;
     description: string;
   } | null>(null);
-  const [adsEquipmentMaster, setAdsEquipmentMaster] = useState<EquipmentMasterRecord[]>([]);
+  const [adsAgreementRules, setAdsAgreementRules] = useState<BillingContractAdsEquipmentRule[]>([]);
   const [maasFilters, setMaasFilters] = useState<MaasBillingFilters>(EMPTY_MAAS_BILLING_FILTERS);
   const [customers, setCustomers] = useState<Array<{ customerCode: string; name: string }>>([]);
   const [data, setData] = useState<BillingSourcesResponse | null>(null);
@@ -1362,11 +1346,6 @@ export function OperationalSourcePage({ api, config }: Props) {
     return next;
   }, [config.fetchMethod, sourceRows, adsBriefFilters, adsMasterFilter, adsErrorsOnly]);
 
-  const adsFlightCategoryStats = useMemo(() => {
-    if (config.fetchMethod !== 'listAds') return null;
-    return computeBillingScheduledFlightStats(uniqueAdsFlightRows(adsLineRowsBeforeCategory));
-  }, [config.fetchMethod, adsLineRowsBeforeCategory]);
-
   /** ADS equipment/manpower usage lines (ungrouped) after palette / errors / category filters. */
   const adsLineRows = useMemo(
     () => filterBillingRowsByStatCategories(adsLineRowsBeforeCategory, statFilters),
@@ -1469,41 +1448,35 @@ export function OperationalSourcePage({ api, config }: Props) {
     return computeBillingScheduledFlightStats(sourceRows);
   }, [config.fetchMethod, sourceRows]);
 
-  const adsBriefStats = useMemo(() => {
-    if (!usesAdsEquipmentPalette(config.fetchMethod)) return null;
-    return computeBillingAdsBriefStats(sourceRows);
-  }, [config.fetchMethod, sourceRows]);
-
-  const adsWchBreakdown = useMemo(() => {
-    if (!usesAdsEquipmentPalette(config.fetchMethod)) return EMPTY_BILLING_ADS_WCH_BREAKDOWN;
-    return computeBillingAdsWchBreakdown(sourceRows);
+  const adsUsageIndex = useMemo(() => {
+    if (!usesAdsEquipmentPalette(config.fetchMethod)) return [];
+    return indexAdsBriefUsage(sourceRows);
   }, [config.fetchMethod, sourceRows]);
 
   useEffect(() => {
     if (!usesAdsEquipmentPalette(config.fetchMethod)) return;
+    const code = queryCustomerCode.trim();
+    if (!code) {
+      setAdsAgreementRules([]);
+      return;
+    }
     let cancelled = false;
     void api
-      .listEquipmentMaster()
+      .listContracts(code)
       .then((res) => {
-        if (!cancelled) setAdsEquipmentMaster(res.data ?? []);
+        if (cancelled) return;
+        const payload = res.data as { items?: BillingContract[] } | BillingContract[] | undefined;
+        const contracts = Array.isArray(payload) ? payload : (payload?.items ?? []);
+        const picked = pickAdsRuleContract(code, contracts);
+        setAdsAgreementRules(picked?.adsEquipmentRules ?? []);
       })
       .catch(() => {
-        if (!cancelled) setAdsEquipmentMaster([]);
+        if (!cancelled) setAdsAgreementRules([]);
       });
     return () => {
       cancelled = true;
     };
-  }, [api, config.fetchMethod]);
-
-  const adsUomsByKey = useMemo(() => {
-    const map = new Map<BillingAdsBriefKey, readonly string[]>();
-    if (!usesAdsEquipmentPalette(config.fetchMethod)) return map;
-    for (const key of BILLING_ADS_BRIEF_KEYS) {
-      const uoms = uomsForAdsBrief(key, adsEquipmentMaster, sourceRows);
-      if (uoms.length > 0) map.set(key, uoms);
-    }
-    return map;
-  }, [adsEquipmentMaster, config.fetchMethod, sourceRows]);
+  }, [api, config.fetchMethod, queryCustomerCode]);
 
   const adsTotalFlights = useMemo(() => {
     if (!usesAdsEquipmentPalette(config.fetchMethod)) return 0;
@@ -1542,32 +1515,6 @@ export function OperationalSourcePage({ api, config }: Props) {
     setSelected(new Set());
   };
 
-  const toggleAdsBriefFilter = (key: BillingAdsBriefKey) => {
-    setAdsMasterFilter(null);
-    setAdsBriefFilters((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-    setSelected(new Set());
-  };
-
-  const toggleAdsBriefFilterGroup = (keys: readonly BillingAdsBriefKey[]) => {
-    setAdsMasterFilter(null);
-    setAdsBriefFilters((prev) => {
-      const next = new Set(prev);
-      const allSelected = keys.every((key) => next.has(key));
-      if (allSelected) {
-        for (const key of keys) next.delete(key);
-      } else {
-        for (const key of keys) next.add(key);
-      }
-      return next;
-    });
-    setSelected(new Set());
-  };
-
   const clearAdsBriefFilters = () => {
     setAdsBriefFilters(new Set());
     setAdsMasterFilter(null);
@@ -1577,12 +1524,6 @@ export function OperationalSourcePage({ api, config }: Props) {
   const selectAdsBriefOnly = (key: BillingAdsBriefKey) => {
     setAdsMasterFilter(null);
     setAdsBriefFilters(new Set([key]));
-    setSelected(new Set());
-  };
-
-  const selectAdsEquipmentMaster = (master: { itemNo: string; description: string }) => {
-    setAdsBriefFilters(new Set());
-    setAdsMasterFilter(master);
     setSelected(new Set());
   };
 
@@ -2579,32 +2520,15 @@ export function OperationalSourcePage({ api, config }: Props) {
         />
       ) : null}
 
-      {usesAdsEquipmentPalette(config.fetchMethod) && adsFlightCategoryStats && searchSubmitted ? (
-        <BillingScheduledFlightsStatsBar
-          stats={adsFlightCategoryStats}
-          selectedFilters={statFilters}
-          onToggleFilter={toggleStatFilter}
-          onClearFilters={clearStatFilters}
-          loading={loading}
-        />
-      ) : null}
-
-      {usesAdsEquipmentPalette(config.fetchMethod) && adsBriefStats && searchSubmitted ? (
-        <BillingAdsBriefStatsBar
-          stats={adsBriefStats}
-          wchBreakdown={adsWchBreakdown}
-          totalFlights={adsTotalFlights}
-          selectedFilters={adsBriefFilters}
-          onToggleFilter={toggleAdsBriefFilter}
-          onToggleFilterGroup={toggleAdsBriefFilterGroup}
-          onClearFilters={clearAdsBriefFilters}
-          loading={loading}
-          rows={sourceRows}
-          uomsByKey={adsUomsByKey}
-          equipmentMaster={adsEquipmentMaster}
-          masterFilter={adsMasterFilter}
-          onSelectOnly={selectAdsBriefOnly}
-          onSelectMaster={selectAdsEquipmentMaster}
+      {usesAdsEquipmentPalette(config.fetchMethod) && searchSubmitted ? (
+        <AdsUsageBoard
+          rows={adsUsageIndex}
+          flightCount={adsTotalFlights}
+          selectedKey={adsBriefFilters.size === 1 ? [...adsBriefFilters][0] : null}
+          onSelect={selectAdsBriefOnly}
+          onClear={clearAdsBriefFilters}
+          agreementRules={adsAgreementRules}
+          airlineChosen={Boolean(queryCustomerCode.trim())}
         />
       ) : null}
 
@@ -3316,7 +3240,7 @@ export function OperationalSourcePage({ api, config }: Props) {
                     if (adsBriefFilters.size === 0 && !adsMasterFilter) {
                       return (
                         <span className="text-xs text-gray-400">
-                          Check palette equipment
+                          Select an equipment
                         </span>
                       );
                     }
@@ -3374,7 +3298,7 @@ export function OperationalSourcePage({ api, config }: Props) {
                     if (adsBriefFilters.size === 0 && !adsMasterFilter) {
                       return (
                         <span className="text-xs text-gray-400">
-                          Check palette equipment
+                          Select an equipment
                         </span>
                       );
                     }
@@ -3426,7 +3350,7 @@ export function OperationalSourcePage({ api, config }: Props) {
                     if (adsBriefFilters.size === 0 && !adsMasterFilter) {
                       return (
                         <span className="text-xs text-gray-400">
-                          Check palette equipment
+                          Select an equipment
                         </span>
                       );
                     }

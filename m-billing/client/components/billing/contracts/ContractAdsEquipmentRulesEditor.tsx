@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Download, Plus, Trash2, Upload } from 'lucide-react';
 import {
   ADS_EQUIPMENT_RULES_EMPTY_EXPORT_MESSAGE,
@@ -55,6 +56,8 @@ type Props = {
   airlineCode?: string;
   /** Keep the column titles in place while the equipment rows scroll. */
   freezeHeader?: boolean;
+  /** When set, Export, Upload, Add equipment and Cumulative monthly basis render here. */
+  toolbarHost?: HTMLElement | null;
 };
 
 function emptyRule(aircraftTypes: string[] = []): BillingContractAdsEquipmentRule {
@@ -338,10 +341,12 @@ function CompactAircraftDropdown({
 function CumulativeMonthlyBasisMenu({
   rules,
   disabled,
+  compact = false,
   onToggle,
 }: {
   rules: BillingContractAdsEquipmentRule[];
   disabled?: boolean;
+  compact?: boolean;
   onToggle: (serviceCode: string, cumulative: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -381,7 +386,11 @@ function CumulativeMonthlyBasisMenu({
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+        className={
+          compact
+            ? 'inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50'
+            : 'inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50'
+        }
       >
         Cumulative monthly basis{selectedCount > 0 ? ` (${selectedCount})` : ''}
         <ChevronDown className="h-4 w-4 text-gray-500" aria-hidden />
@@ -444,11 +453,13 @@ function AdsRuleConditionField({
   rowNumber,
   remarks,
   disabled,
+  dense = false,
   onChange,
 }: {
   rowNumber: number;
   remarks: string | undefined;
   disabled?: boolean;
+  dense?: boolean;
   onChange: (remarks: string | undefined) => void;
 }) {
   const selection = parseAdsRuleSelection(remarks);
@@ -479,7 +490,11 @@ function AdsRuleConditionField({
   return (
     <fieldset
       disabled={disabled}
-      className="mt-1.5 min-w-0 space-y-1 border-0 p-0"
+      className={
+        dense
+          ? 'mt-1 grid min-w-0 grid-cols-2 gap-x-2 gap-y-0.5 border-0 p-0'
+          : 'mt-1.5 min-w-0 space-y-1 border-0 p-0'
+      }
       aria-label={`Special conditions row ${rowNumber}`}
     >
       <legend className="sr-only">Special conditions</legend>
@@ -488,14 +503,18 @@ function AdsRuleConditionField({
         return (
           <label
             key={option.key}
-            className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-gray-700"
+            className={
+              dense
+                ? 'flex min-w-0 items-center gap-1 text-[10px] font-medium leading-3 text-[color:var(--billing-heading)]'
+                : 'flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-gray-700'
+            }
           >
             <input
               type="checkbox"
               checked={checked}
               onChange={() => toggle(option.key)}
               aria-label={`${option.label} row ${rowNumber}`}
-              className="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-[color:var(--billing-accent)] focus:ring-[color:var(--billing-accent)]"
+              className="h-3 w-3 shrink-0 rounded border-gray-300 text-[color:var(--billing-primary)] focus:ring-[color:var(--billing-accent)]"
             />
             <span className="min-w-0">{option.label}</span>
           </label>
@@ -515,7 +534,11 @@ function AdsRuleConditionField({
             const monthlyFree = Number.isFinite(count) && count > 0 ? count : null;
             write({ ...selection, monthlyFree }, monthlyFree == null);
           }}
-          className="h-7 w-full rounded-md border border-gray-300 px-1.5 text-[11px]"
+          className={
+            dense
+              ? 'col-span-2 h-6 w-24 rounded border border-gray-300 px-1.5 text-[10px]'
+              : 'h-7 w-full rounded-md border border-gray-300 px-1.5 text-[11px]'
+          }
         />
       ) : null}
       {selection.note ? (
@@ -538,6 +561,7 @@ export function ContractAdsEquipmentRulesEditor({
   airlineName = '',
   airlineCode = '',
   freezeHeader = false,
+  toolbarHost = null,
 }: Props) {
   const displayRules = useMemo(
     () => sortAdsEquipmentRules(collapseAdsEquipmentRules(rules)),
@@ -885,55 +909,98 @@ export function ContractAdsEquipmentRulesEditor({
             </p>
           ) : null}
 
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-gray-900">Equipment rules</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <CumulativeMonthlyBasisMenu
-                rules={displayRules}
-                disabled={disabled}
-                onToggle={setCumulativeMonthly}
-              />
-              <button
-                type="button"
-                disabled={disabled || excelBusy !== ''}
-                onClick={() => void onExportExcel()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-              >
-                <Download className="h-4 w-4" aria-hidden />
-                {excelBusy === 'export' ? 'Exporting…' : 'Export Excel'}
-              </button>
-              <button
-                type="button"
-                disabled={disabled || excelBusy !== ''}
-                onClick={() => excelFileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-              >
-                <Upload className="h-4 w-4" aria-hidden />
-                {excelBusy === 'import' ? 'Uploading…' : 'Upload Excel'}
-              </button>
-              <input
-                ref={excelFileInputRef}
-                type="file"
-                accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-                className="sr-only"
-                aria-label="Upload ADS equipment rules Excel"
-                disabled={disabled}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  void onImportExcel(file);
-                }}
-              />
-              <button
-                type="button"
-                disabled={disabled || adsServices.length === 0}
-                onClick={addRule}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-              >
-                <Plus className="h-4 w-4" aria-hidden />
-                Add equipment
-              </button>
-            </div>
-          </div>
+          {freezeHeader && !toolbarHost ? null : toolbarHost
+            ? createPortal(
+                <div className="flex flex-nowrap items-center gap-1.5">
+                  <CumulativeMonthlyBasisMenu
+                    rules={displayRules}
+                    disabled={disabled}
+                    compact
+                    onToggle={setCumulativeMonthly}
+                  />
+                  <button
+                    type="button"
+                    disabled={disabled || excelBusy !== ''}
+                    onClick={() => void onExportExcel()}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden />
+                    {excelBusy === 'export' ? 'Exporting…' : 'Export Excel'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled || excelBusy !== ''}
+                    onClick={() => excelFileInputRef.current?.click()}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden />
+                    {excelBusy === 'import' ? 'Uploading…' : 'Upload Excel'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled || adsServices.length === 0}
+                    onClick={addRule}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden />
+                    Add equipment
+                  </button>
+                </div>,
+                toolbarHost,
+              )
+            : (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-bold tracking-tight text-[color:var(--billing-primary)]">
+                    Equipment rules
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CumulativeMonthlyBasisMenu
+                      rules={displayRules}
+                      disabled={disabled}
+                      onToggle={setCumulativeMonthly}
+                    />
+                    <button
+                      type="button"
+                      disabled={disabled || excelBusy !== ''}
+                      onClick={() => void onExportExcel()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      <Download className="h-4 w-4" aria-hidden />
+                      {excelBusy === 'export' ? 'Exporting…' : 'Export Excel'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled || excelBusy !== ''}
+                      onClick={() => excelFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      <Upload className="h-4 w-4" aria-hidden />
+                      {excelBusy === 'import' ? 'Uploading…' : 'Upload Excel'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled || adsServices.length === 0}
+                      onClick={addRule}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden />
+                      Add equipment
+                    </button>
+                  </div>
+                </div>
+              )}
+          <input
+            ref={excelFileInputRef}
+            type="file"
+            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            className="sr-only"
+            aria-label="Upload ADS equipment rules Excel"
+            disabled={disabled}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              void onImportExcel(file);
+            }}
+          />
           {duplicateError ? (
             <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
               {duplicateError}
@@ -951,48 +1018,40 @@ export function ContractAdsEquipmentRulesEditor({
           <div
             className={
               freezeHeader
-                ? 'mt-3 min-h-0 w-full flex-1 overflow-auto rounded-lg border border-gray-200 bg-white'
+                ? 'min-h-0 w-full flex-1 overflow-auto bg-white'
                 : 'w-full overflow-x-auto rounded-lg border border-gray-200 bg-white'
             }
           >
             <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
               <colgroup>
-                <col className="w-[26%]" />
-                <col className="w-[8%]" />
+                <col className="w-[32%]" />
+                <col className="w-[7%]" />
                 <col className="w-[8%]" />
                 <col className="w-[14%]" />
                 <col className="w-[9%]" />
-                <col className="w-[9%]" />
-                <col className="w-[20%]" />
-                <col className="w-[6%]" />
+                <col className="w-[8%]" />
+                <col className="w-[18%]" />
+                <col className="w-[4%]" />
               </colgroup>
-              <thead className="sticky top-0 z-40 bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
+              <thead className="text-left text-[11px] font-bold uppercase tracking-wide text-[color:var(--billing-primary)]">
                 <tr>
-                  <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-2 py-2 shadow-[inset_0_-1px_0_#e5e7eb]">
-                    Equipment / service
-                  </th>
-                  <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-2 py-2 shadow-[inset_0_-1px_0_#e5e7eb]">
-                    FOC
-                    <span className="mt-0.5 block text-[10px] font-normal normal-case tracking-normal text-gray-500">
-                      Wheelchairs share one count
-                    </span>
-                  </th>
-                  <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-1 py-2 text-center shadow-[inset_0_-1px_0_#e5e7eb]">
-                    Always bill
-                  </th>
-                  <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-2 py-2 shadow-[inset_0_-1px_0_#e5e7eb]">
-                    UOM
-                  </th>
-                  <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-2 py-2 shadow-[inset_0_-1px_0_#e5e7eb]">
-                    INR
-                  </th>
-                  <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-2 py-2 shadow-[inset_0_-1px_0_#e5e7eb]">
-                    USD
-                  </th>
-                  <th className="sticky top-0 z-40 border-b border-gray-200 bg-gray-50 px-2 py-2 shadow-[inset_0_-1px_0_#e5e7eb]">
-                    Aircraft
-                  </th>
-                  <th className="sticky top-0 z-40 w-10 border-b border-gray-200 bg-gray-50 px-1 py-2 shadow-[inset_0_-1px_0_#e5e7eb]" />
+                  {[
+                    'Equipment / service',
+                    'FOC',
+                    'Always bill',
+                    'UOM',
+                    'INR',
+                    'USD',
+                    'Aircraft',
+                    '',
+                  ].map((label) => (
+                    <th
+                      key={label || 'remove'}
+                      className="sticky top-0 z-20 border-b border-[#d9d3ea] bg-[#F3F0FA] px-2 py-0.5 text-left leading-none shadow-[0_1px_0_#F3F0FA]"
+                    >
+                      {label}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="[&_td]:border-b [&_td]:border-gray-100 [&_td]:bg-white">
@@ -1008,13 +1067,17 @@ export function ContractAdsEquipmentRulesEditor({
                   const freeDisabled = disabled;
                   return (
                     <tr key={`ads-rule-${index}-${rule.serviceCode || 'new'}`}>
-                      <td className="px-2 py-2">
+                      <td className={freezeHeader ? 'px-2 py-1 align-top' : 'px-2 py-2'}>
                         <select
                           value={adsRuleSelectValue(rule.serviceCode ?? '', adsServices)}
                           disabled={disabled}
                           onChange={(e) => onServiceChange(index, e.target.value)}
                           aria-label={`ADS service row ${index + 1}`}
-                          className="h-9 w-full min-w-0 rounded-md border border-gray-300 bg-white px-2 text-sm"
+                          className={
+                            freezeHeader
+                              ? 'h-7 w-full min-w-0 rounded-md border border-[color:var(--billing-border)] bg-white px-1.5 text-xs font-semibold text-[color:var(--billing-primary)]'
+                              : 'h-9 w-full min-w-0 rounded-md border border-gray-300 bg-white px-2 text-sm'
+                          }
                         >
                           <option value="">Select equipment</option>
                           {adsServices.map((service) => (
@@ -1024,7 +1087,7 @@ export function ContractAdsEquipmentRulesEditor({
                           ))}
                         </select>
                         {rule.category === 'Dom' || rule.category === 'Int' ? (
-                          <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-gray-500">
+                          <p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-[color:var(--billing-secondary)]">
                             {rule.category === 'Dom' ? 'Domestic' : 'International'}
                           </p>
                         ) : null}
@@ -1033,11 +1096,12 @@ export function ContractAdsEquipmentRulesEditor({
                             rowNumber={index + 1}
                             remarks={rule.remarks}
                             disabled={disabled}
+                            dense={freezeHeader}
                             onChange={(remarks) => updateRule(index, { remarks })}
                           />
                         ) : null}
                       </td>
-                      <td className="px-2 py-2">
+                      <td className={freezeHeader ? 'px-2 py-1 align-top' : 'px-2 py-2'}>
                         {wheelchair ? (
                           <div className="flex min-w-0 flex-col gap-1.5">
                             <label className="flex items-center gap-1 text-xs text-gray-600">
@@ -1082,6 +1146,7 @@ export function ContractAdsEquipmentRulesEditor({
                                 className="w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-100"
                               />
                             </label>
+                            {freezeHeader ? null : (
                             <p className="text-[10px] leading-4 text-gray-500">
                               {wheelchairFocGroup(rule.serviceCode) === 'combined'
                                 ? 'Shared by WCHR, WCHS and WCHC. Each type keeps its own price.'
@@ -1089,6 +1154,7 @@ export function ContractAdsEquipmentRulesEditor({
                                   ? 'WCHC keeps its own free count.'
                                   : 'WCHR and WCHS share this free count.'}
                             </p>
+                            )}
                           </div>
                         ) : (
                           <input
@@ -1107,11 +1173,15 @@ export function ContractAdsEquipmentRulesEditor({
                             }}
                             placeholder="0"
                             aria-label={`FOC row ${index + 1}`}
-                            className="w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-100"
+                            className={
+                              freezeHeader
+                                ? 'h-7 w-full min-w-0 rounded-md border border-gray-300 px-1.5 text-xs font-semibold tabular-nums text-[color:var(--billing-heading)] disabled:bg-gray-100'
+                                : 'w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-100'
+                            }
                           />
                         )}
                       </td>
-                      <td className="px-1 py-2 text-center">
+                      <td className={freezeHeader ? 'px-1 py-1 text-center align-top' : 'px-1 py-2 text-center'}>
                         <input
                           type="checkbox"
                           checked={Boolean(rule.alwaysChargeable)}
@@ -1124,12 +1194,16 @@ export function ContractAdsEquipmentRulesEditor({
                           className="h-4 w-4 rounded border-gray-300 text-[color:var(--billing-accent)] focus:ring-[color:var(--billing-accent)]"
                         />
                       </td>
-                      <td className="px-2 py-2">
+                      <td className={freezeHeader ? 'px-2 py-1 align-top' : 'px-2 py-2'}>
                         <select
                           value={rule.uom ?? ''}
                           disabled={disabled}
                           onChange={(e) => updateRule(index, { uom: e.target.value || undefined })}
-                          className="h-9 w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                          className={
+                            freezeHeader
+                              ? 'h-7 w-full min-w-0 rounded-md border border-gray-300 px-1 text-xs font-semibold text-[color:var(--billing-heading)]'
+                              : 'h-9 w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm'
+                          }
                         >
                           <option value="">Select UOM</option>
                           {uomChoicesForRule(rule).map((uom) => (
@@ -1139,7 +1213,7 @@ export function ContractAdsEquipmentRulesEditor({
                           ))}
                         </select>
                       </td>
-                      <td className="px-2 py-2">
+                      <td className={freezeHeader ? 'px-2 py-1 align-top' : 'px-2 py-2'}>
                         <input
                           type="number"
                           min={0}
@@ -1148,10 +1222,14 @@ export function ContractAdsEquipmentRulesEditor({
                           disabled={disabled}
                           onChange={(e) => onUnitPriceInrChange(index, e.target.value)}
                           placeholder={resolvedRate != null ? 'INR' : '—'}
-                          className="w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-100"
+                          className={
+                            freezeHeader
+                              ? 'h-7 w-full min-w-0 rounded-md border border-gray-300 px-1.5 text-xs font-semibold tabular-nums text-[color:var(--billing-heading)] disabled:bg-gray-100'
+                              : 'w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-100'
+                          }
                         />
                       </td>
-                      <td className="px-2 py-2">
+                      <td className={freezeHeader ? 'px-2 py-1 align-top' : 'px-2 py-2'}>
                         <input
                           type="number"
                           min={0}
@@ -1160,24 +1238,32 @@ export function ContractAdsEquipmentRulesEditor({
                           disabled={disabled}
                           onChange={(e) => onUnitPriceUsdChange(index, e.target.value)}
                           placeholder={resolvedRate != null ? 'auto' : '—'}
-                          className="w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-100"
+                          className={
+                            freezeHeader
+                              ? 'h-7 w-full min-w-0 rounded-md border border-gray-300 px-1.5 text-xs font-semibold tabular-nums text-[color:var(--billing-heading)] disabled:bg-gray-100'
+                              : 'w-full min-w-0 rounded-md border border-gray-300 px-2 py-1.5 text-sm disabled:bg-gray-100'
+                          }
                         />
                       </td>
-                      <td className="px-2 py-2">
+                      <td className={freezeHeader ? 'px-2 py-1 align-top' : 'px-2 py-2'}>
                         {aircraftTypes.length === 0 ? (
-                          <p className="min-w-0 text-xs text-amber-800">
+                          <p className="min-w-0 text-xs font-semibold text-amber-800">
                             Pick aircraft types on the contract first.
                           </p>
                         ) : (
                           <p
-                            className="min-w-[8rem] text-xs leading-5 text-gray-700"
+                            className={
+                              freezeHeader
+                                ? 'truncate text-[11px] font-semibold leading-4 text-[color:var(--billing-primary)]'
+                                : 'min-w-[8rem] text-xs leading-5 text-gray-700'
+                            }
                             title={aircraftTypes.join(', ')}
                           >
                             {aircraftTypes.join(', ')}
                           </p>
                         )}
                       </td>
-                      <td className="px-1 py-2 text-center">
+                      <td className={freezeHeader ? 'px-1 py-1 text-center align-top' : 'px-1 py-2 text-center'}>
                         <button
                           type="button"
                           disabled={disabled}
