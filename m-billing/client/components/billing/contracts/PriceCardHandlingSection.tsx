@@ -46,6 +46,8 @@ import {
   listPriceCardEntriesInAircraftPeriod,
   type BhsAirlineCardGroup,
 } from '@/lib/billing-shared/price-card-handling';
+import { listStationAdsRuleAirlines } from '@/lib/billing-shared/ads-equipment-rules-payload';
+import { AdsEquipmentRulesAirlinePanel } from './AdsEquipmentRulesAirlinePanel';
 import {
   defaultContractForCustomer,
   isPriceCardEntryExpired,
@@ -94,6 +96,7 @@ type Props = {
   onCustomerAssigned: () => void;
   onError: (message: string) => void;
   onSuccess: (message: string) => void;
+  refsLoading?: boolean;
 };
 
 function HandlingCategoryCard({
@@ -129,8 +132,8 @@ function HandlingCategoryCard({
       <p className="mt-2 text-xs leading-relaxed text-[color:var(--billing-text-muted)]">
         {PRICE_CARD_HANDLING_DESCRIPTIONS[handling]}
       </p>
-      <span className="mt-4 text-sm font-semibold text-[color:var(--billing-secondary)] group-hover:underline">
-        {handling === 'BHS' ? 'Open prices →' : 'Open airlines →'}
+        <span className="mt-4 text-sm font-semibold text-[color:var(--billing-secondary)] group-hover:underline">
+        {handling === 'BHS' ? 'Open prices →' : handling === 'ADS' ? 'Open rules →' : 'Open airlines →'}
       </span>
     </button>
   );
@@ -199,6 +202,7 @@ export function PriceCardHandlingSection({
   onCustomerAssigned,
   onError,
   onSuccess,
+  refsLoading = false,
 }: Props) {
   const stationCode = useBillingWorkspaceIdentity()?.stationCode;
   const { items: missingAircraftNotices } = useStoredRateCardAircraftGaps(
@@ -487,13 +491,18 @@ export function PriceCardHandlingSection({
     [expandedContract],
   );
 
+  const adsAirlineCount = useMemo(
+    () => listStationAdsRuleAirlines({ customers, contracts }).length,
+    [contracts, customers],
+  );
+
   if (navLevel === 'categories') {
     return (
       <section className="mb-6" aria-label="Price card handling types">
         <div className="mb-3">
           <h2 className="text-sm font-semibold text-gray-900">Handling types</h2>
           <p className="mt-0.5 text-xs text-gray-500">
-            Open a category to see airlines and their price card rates.
+            Open BHS or RAF for prices. Open ADS for an airline’s equipment rules.
           </p>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -501,13 +510,17 @@ export function PriceCardHandlingSection({
             <HandlingCategoryCard
               key={handling}
               handling={handling}
-              airlineCount={countCustomersForHandling(
-                handling,
-                customers,
-                allRateCards,
-                serviceCategoryByCode,
-                allPriceCardAirlines,
-              )}
+              airlineCount={
+                handling === 'ADS'
+                  ? adsAirlineCount
+                  : countCustomersForHandling(
+                      handling,
+                      customers,
+                      allRateCards,
+                      serviceCategoryByCode,
+                      allPriceCardAirlines,
+                    )
+              }
               onClick={() => onSelectHandling(handling)}
             />
           ))}
@@ -516,10 +529,27 @@ export function PriceCardHandlingSection({
     );
   }
 
+  if (navLevel === 'airlines' && selectedHandling === 'ADS') {
+    return (
+      <AdsEquipmentRulesAirlinePanel
+        api={api}
+        customers={customers}
+        contracts={contracts}
+        services={services}
+        initialCustomerCode={selectedCustomerCode}
+        refsLoading={refsLoading}
+        onBack={onBackToCategories}
+        onSaved={onCustomerAssigned}
+        onError={onError}
+        onSuccess={onSuccess}
+      />
+    );
+  }
+
   if (navLevel === 'airlines' && selectedHandling) {
     return (
-      <section className="mb-6" aria-label={`${selectedHandling} airlines`}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <section className="flex min-h-0 flex-1 flex-col" aria-label={`${selectedHandling} airlines`}>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -534,7 +564,58 @@ export function PriceCardHandlingSection({
             </span>
             <span className="truncate text-sm font-semibold text-gray-900">{selectedHandling}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+            {!loadingEntries && entries.length > 0 && showsAirlineFilters ? (
+              <>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={isBhsAirlinesView ? 'Airline code or name' : 'Search airlines…'}
+                  aria-label={isBhsAirlinesView ? 'Search price rows' : 'Search airlines'}
+                  className="w-full min-w-[12rem] max-w-xs flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm"
+                />
+                <div
+                  role="group"
+                  aria-label="Filter airlines by status"
+                  className="inline-flex rounded-[var(--billing-radius)] border border-[color:var(--billing-border-strong)] bg-[color:var(--billing-surface)] p-0.5 shadow-[var(--billing-shadow-sm)]"
+                >
+                  {(
+                    [
+                      { value: '', label: 'All' },
+                      { value: 'active', label: 'Active' },
+                      { value: 'expired', label: 'Discontinued' },
+                    ] as const
+                  ).map((option) => {
+                    const selected = statusFilter === option.value;
+                    return (
+                      <button
+                        key={option.value || 'all'}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setStatusFilter(option.value)}
+                        className={`rounded-[calc(var(--billing-radius)-2px)] px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--billing-info)] ${
+                          selected
+                            ? 'bg-[color:var(--billing-primary)] text-[color:var(--billing-text-inverse)] shadow-[var(--billing-shadow-sm)]'
+                            : 'text-[color:var(--billing-text-secondary)] hover:bg-[color:var(--billing-surface-muted)] hover:text-[color:var(--billing-text)]'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {searchQuery.trim() || statusFilter ? (
+                  <button
+                    type="button"
+                    onClick={clearAirlineFilters}
+                    className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </>
+            ) : null}
             {selectedHandling === 'BHS' ? (
               <button
                 type="button"
@@ -564,72 +645,20 @@ export function PriceCardHandlingSection({
                 Import
               </button>
             ) : null}
+            {!loadingEntries && entries.length > 0 && showsAirlineFilters ? (
+              <MissingRateCardAircraftReminder
+                stationCode={stationCode}
+                handlingType={selectedHandling}
+                part="button"
+                open={gapsOpen}
+                onOpenChange={setGapsOpen}
+              />
+            ) : null}
           </div>
         </div>
 
         {selectedHandling === 'RAF' ? (
           <RafAdhocRatesPanel api={api} onError={onError} onSuccess={onSuccess} />
-        ) : null}
-
-
-        {!loadingEntries && entries.length > 0 && showsAirlineFilters ? (
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isBhsAirlinesView ? 'Airline code or name' : 'Search airlines…'}
-              aria-label={isBhsAirlinesView ? 'Search price rows' : 'Search airlines'}
-              className="w-full max-w-sm rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            />
-            <div
-              role="group"
-              aria-label="Filter airlines by status"
-              className="inline-flex rounded-[var(--billing-radius)] border border-[color:var(--billing-border-strong)] bg-[color:var(--billing-surface)] p-0.5 shadow-[var(--billing-shadow-sm)]"
-            >
-              {(
-                [
-                  { value: '', label: 'All' },
-                  { value: 'active', label: 'Active' },
-                  { value: 'expired', label: 'Discontinued' },
-                ] as const
-              ).map((option) => {
-                const selected = statusFilter === option.value;
-                return (
-                  <button
-                    key={option.value || 'all'}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setStatusFilter(option.value)}
-                    className={`rounded-[calc(var(--billing-radius)-2px)] px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--billing-info)] ${
-                      selected
-                        ? 'bg-[color:var(--billing-primary)] text-[color:var(--billing-text-inverse)] shadow-[var(--billing-shadow-sm)]'
-                        : 'text-[color:var(--billing-text-secondary)] hover:bg-[color:var(--billing-surface-muted)] hover:text-[color:var(--billing-text)]'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            {searchQuery.trim() || statusFilter ? (
-              <button
-                type="button"
-                onClick={clearAirlineFilters}
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
-              >
-                Clear
-              </button>
-            ) : null}
-            <MissingRateCardAircraftReminder
-              stationCode={stationCode}
-              handlingType={selectedHandling}
-              part="button"
-              open={gapsOpen}
-              onOpenChange={setGapsOpen}
-              className="ml-auto"
-            />
-          </div>
         ) : null}
 
         <MissingRateCardAircraftReminder

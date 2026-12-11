@@ -90,7 +90,7 @@ export function AdsSourcePage({ api }: Props) {
       config={{
         title: 'ADS usage',
         description:
-          'FHR equipment / wheelchair lines (same source as Scheduled data export). Contract ADS rules = billable; other usage is free / BHS package.',
+          'Equipment used on the flights you search. Select a name to see how it was used, what is chargeable, and the agreement price.',
         fetchMethod: 'listAds',
         bcAuditRef: 'BC_SCREEN_INVENTORY §B2',
         defaultFrom: SYSTEM_DEFAULT_BILLING_PERIOD.from,

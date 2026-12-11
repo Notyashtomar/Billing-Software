@@ -163,7 +163,7 @@ export function ContractHero({
   compact?: boolean;
 }) {
   return (
-    <header className={cn(contractUi.hero, compact ? 'mb-3' : 'mb-6')}>
+    <header className={cn(contractUi.hero, compact ? 'mb-1' : 'mb-6')}>
       <div
         className={cn(
           'flex min-w-0 flex-col lg:flex-row lg:justify-between',
@@ -171,10 +171,19 @@ export function ContractHero({
         )}
       >
         <div className="min-w-0">
-          <h1 className={cn(contractUi.heroTitle, compact && 'text-2xl')}>{title}</h1>
-          {subtitle ? (
-            <p className={compact ? 'sr-only' : contractUi.heroSubtitle}>{subtitle}</p>
-          ) : null}
+          {compact ? (
+            <div className="flex min-w-0 items-baseline gap-3">
+              <h1 className={cn(contractUi.heroTitle, 'text-xl')}>{title}</h1>
+              {subtitle ? (
+                <p className="truncate text-sm font-medium text-slate-500">{subtitle}</p>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <h1 className={contractUi.heroTitle}>{title}</h1>
+              {subtitle ? <p className={contractUi.heroSubtitle}>{subtitle}</p> : null}
+            </>
+          )}
           {meta ? <div className="mt-3">{meta}</div> : null}
         </div>
         {actions ? (
@@ -283,6 +292,7 @@ export function ContractSection({
   onOpenChange,
   actions,
   bodyClassName,
+  dense = false,
 }: {
   title: string;
   description?: string;
@@ -294,6 +304,8 @@ export function ContractSection({
   /** Shown on the right of a non-collapsible header. */
   actions?: ReactNode;
   bodyClassName?: string;
+  /** Shorter header so the section body starts higher on the page. */
+  dense?: boolean;
 }) {
   const bodyOpen = !collapsible || open;
   const heading = (
@@ -321,19 +333,27 @@ export function ContractSection({
           aria-expanded={open}
           onClick={() => onOpenChange?.(!open)}
           className={cn(
-            'flex w-full items-start gap-2 bg-[#1C0770] px-4 py-3 text-left sm:px-5',
+            'flex w-full items-start gap-2 bg-[#1C0770] text-left',
+            dense ? 'px-4 py-2' : 'px-4 py-3 sm:px-5',
             bodyOpen && 'border-b border-[#1C0770]',
           )}
         >
           {heading}
         </button>
       ) : (
-        <header className="flex items-center justify-between gap-3 border-b border-[#1C0770] bg-[#1C0770] px-4 py-3 sm:px-5">
+        <header
+          className={cn(
+            'flex items-center justify-between gap-3 border-b border-[#1C0770] bg-[#1C0770]',
+            dense ? 'px-4 py-2' : 'px-4 py-3 sm:px-5',
+          )}
+        >
           <div className="flex min-w-0 items-start gap-2">{heading}</div>
           {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
         </header>
       )}
-      {bodyOpen ? <div className={cn('p-4 sm:p-5', bodyClassName)}>{children}</div> : null}
+      {bodyOpen ? (
+        <div className={cn(dense ? 'p-3 sm:p-4' : 'p-4 sm:p-5', bodyClassName)}>{children}</div>
+      ) : null}
     </div>
   );
 }

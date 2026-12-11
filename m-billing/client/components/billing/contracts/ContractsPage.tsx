@@ -2054,7 +2054,10 @@ export function RateCardsPage({ api }: Props) {
     setSuccess('');
     setError('');
 
-    if (handling === 'BHS' && customer) {
+    if (handling === 'ADS') {
+      setNavLevel('airlines');
+      setSelectedCustomerCode(customer || null);
+    } else if (handling === 'BHS' && customer) {
       const entries = allPriceCardAirlines.filter(
         (entry) => entry.handlingType === 'BHS' && entry.customerCode === customer,
       );
@@ -2373,12 +2376,28 @@ export function RateCardsPage({ api }: Props) {
     }
   };
 
+  const rateSheetLanding = navLevel === 'airlines';
+  // ADS equipment rules size their own table to the bottom of the window.
+  // The save controls sit under that table, so this page can scroll to them.
+  const lockRateSheet = rateSheetLanding && selectedHandling !== 'ADS';
+
   return (
-    <div className="contract-workspace w-full space-y-0">
+    <div
+      className={cn(
+        'contract-workspace w-full space-y-0',
+        lockRateSheet &&
+          'flex h-[calc(100dvh-7.05rem)] max-h-[calc(100dvh-7.05rem)] min-h-0 flex-col overflow-hidden',
+      )}
+    >
       <MasterSectionTabs group="rates" />
       <ContractHero
+        compact={rateSheetLanding}
         title="Rate cards"
-        subtitle="Handling → airline → aircraft period → service prices."
+        subtitle={
+          selectedHandling === 'ADS' && navLevel === 'airlines'
+            ? undefined
+            : 'Handling → airline → aircraft period → service prices.'
+        }
         actions={
           navLevel === 'rates' ? (
             <div className="flex flex-wrap gap-2">
@@ -2444,6 +2463,7 @@ export function RateCardsPage({ api }: Props) {
         }
       />
 
+      <div className={cn(lockRateSheet && 'flex min-h-0 flex-1 flex-col')}>
       <PriceCardHandlingSection
         api={api}
         customers={customers}
@@ -2465,7 +2485,9 @@ export function RateCardsPage({ api }: Props) {
         onCustomerAssigned={refreshAfterCustomerAssign}
         onError={setError}
         onSuccess={setSuccess}
+        refsLoading={loadingRefs}
       />
+      </div>
 
       {navLevel === 'rates' ? (
       <div className={cn(contractUi.toolbar, 'mb-4')}>

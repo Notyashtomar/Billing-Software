@@ -1,42 +1,73 @@
 /**
- * Special condition on an ADS equipment rule.
+ * Special conditions on an ADS equipment rule.
  *
  * The billing engine reads the condition from the rule's Remarks wording
- * (`ads-rule-conditions.ts` on the server). This file turns that wording into a
- * choice the user can pick, and back, so nobody has to type the exact phrase.
+ * (`ads-rule-conditions.ts` on the server). A rule can carry more than one.
+ * This file turns that wording into the checkboxes on the contract, and back,
+ * so nobody has to type the exact phrase.
  */
 
-export type AdsRuleConditionKind =
-  | 'none'
-  | 'sgt_free'
-  | 'remote_bay_free'
-  | 'contact_bay_free'
-  | 'monthly_free'
-  | 'on_request'
-  | 'other';
-
-export type AdsRuleCondition = {
-  kind: AdsRuleConditionKind;
-  /** Units free in the billing month. Only for `monthly_free`. */
-  monthlyFree?: number;
-  /** A remark that is not one of the conditions. Kept as it is. */
-  note?: string;
+export type AdsRuleSelection = {
+  sgtFree: boolean;
+  remoteBayFree: boolean;
+  contactBayFree: boolean;
+  /** Units free in the billing month. Null when that condition is off. */
+  monthlyFree: number | null;
+  onRequest: boolean;
+  /** Wording that is not one of the conditions. Kept as it is. */
+  note: string;
 };
 
 export const ADS_RULE_CONDITION_OPTIONS: ReadonlyArray<{
-  value: Exclude<AdsRuleConditionKind, 'other'>;
+  key: keyof Pick<
+    AdsRuleSelection,
+    'monthlyFree' | 'sgtFree' | 'remoteBayFree' | 'contactBayFree' | 'onRequest'
+  >;
   label: string;
 }> = [
-  { value: 'none', label: 'No special condition' },
-  { value: 'monthly_free', label: 'A number free each month' },
-  { value: 'sgt_free', label: 'Free for the scheduled ground time' },
-  { value: 'remote_bay_free', label: 'Free at a remote bay' },
-  { value: 'contact_bay_free', label: 'Free at a contact bay' },
-  { value: 'on_request', label: 'Charged on request only' },
+  { key: 'monthlyFree', label: 'A number free each month' },
+  { key: 'sgtFree', label: 'Free for the scheduled ground time' },
+  { key: 'remoteBayFree', label: 'Free at a remote bay' },
+  { key: 'contactBayFree', label: 'Free at a contact bay' },
+  { key: 'onRequest', label: 'Charged on request only' },
 ];
 
 /** Yearly-increase tag the rate script appends to a remark, e.g. " CYI:2026-04-01:5:1". */
 const CYI_TAG = /\s*CYI:\S+/g;
+
+const PHRASES: ReadonlyArray<{ re: RegExp; apply: (selection: AdsRuleSelection, match: RegExpMatchArray) => void }> = [
+  {
+    re: /FOC for SGT(?: time)?/i,
+    apply: (selection) => {
+      selection.sgtFree = true;
+    },
+  },
+  {
+    re: /FOC for Remote Bay/i,
+    apply: (selection) => {
+      selection.remoteBayFree = true;
+    },
+  },
+  {
+    re: /FOC for Contact bay/i,
+    apply: (selection) => {
+      selection.contactBayFree = true;
+    },
+  },
+  {
+    re: /charged on request only/i,
+    apply: (selection) => {
+      selection.onRequest = true;
+    },
+  },
+  {
+    re: /(\d{1,6}) per month\b/i,
+    apply: (selection, match) => {
+      const count = Number(match[1]);
+      if (count > 0) selection.monthlyFree = count;
+    },
+  },
+];
 
 function splitRemark(remarks: unknown): { text: string; tags: string } {
   const raw = String(remarks ?? '');
@@ -45,74 +76,74 @@ function splitRemark(remarks: unknown): { text: string; tags: string } {
   return { text, tags };
 }
 
-/** Condition the engine will apply for this remark. */
-export function parseAdsRuleCondition(remarks: unknown): AdsRuleCondition {
+export function emptyAdsRuleSelection(): AdsRuleSelection {
+  return {
+    sgtFree: false,
+    remoteBayFree: false,
+    contactBayFree: false,
+    monthlyFree: null,
+    onRequest: false,
+    note: '',
+  };
+}
+
+/** Conditions the engine will apply for this remark. */
+export function parseAdsRuleSelection(remarks: unknown): AdsRuleSelection {
   const { text } = splitRemark(remarks);
-  if (!text) return { kind: 'none' };
-  if (/^FOC for SGT( time)?\.?$/i.test(text)) return { kind: 'sgt_free' };
-  const bay = text.match(/^FOC for (remote|contact) bay\.?$/i);
-  if (bay) return { kind: bay[1].toLowerCase() === 'remote' ? 'remote_bay_free' : 'contact_bay_free' };
-  const pool = text.match(/^(\d{1,6}) per month\b/i);
-  if (pool && Number(pool[1]) > 0) return { kind: 'monthly_free', monthlyFree: Number(pool[1]) };
-  if (/^charged on request only\.?$/i.test(text)) return { kind: 'on_request' };
-  return { kind: 'other', note: text };
+  const selection = emptyAdsRuleSelection();
+  let rest = text;
+  for (const phrase of PHRASES) {
+    const match = rest.match(phrase.re);
+    if (!match) continue;
+    phrase.apply(selection, match);
+    rest = rest.replace(match[0], ' ');
+  }
+  selection.note = rest
+    .replace(/[.\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return selection;
+}
+
+function selectionPhrases(selection: AdsRuleSelection): string[] {
+  const phrases: string[] = [];
+  if (selection.sgtFree) phrases.push('FOC for SGT time');
+  if (selection.remoteBayFree) phrases.push('FOC for Remote Bay');
+  if (selection.contactBayFree) phrases.push('FOC for Contact bay');
+  const count = Math.floor(Number(selection.monthlyFree));
+  if (Number.isFinite(count) && count > 0) phrases.push(`${Math.min(count, 999999)} per month`);
+  if (selection.onRequest) phrases.push('Charged on request only');
+  return phrases;
 }
 
 /**
- * Remark to save for a condition. The yearly-increase tag on the old remark is
- * carried over. Returns undefined when there is nothing to save.
+ * Remark to save for the ticked conditions. The yearly-increase tag on the old
+ * remark is carried over. Returns undefined when there is nothing to save.
  */
 export function buildAdsRuleRemark(
-  condition: AdsRuleCondition,
+  selection: AdsRuleSelection,
   previousRemarks?: unknown,
 ): string | undefined {
   const { tags } = splitRemark(previousRemarks);
-  let text = '';
-  switch (condition.kind) {
-    case 'sgt_free':
-      text = 'FOC for SGT time';
-      break;
-    case 'remote_bay_free':
-      text = 'FOC for Remote Bay';
-      break;
-    case 'contact_bay_free':
-      text = 'FOC for Contact bay';
-      break;
-    case 'monthly_free': {
-      const count = Math.floor(Number(condition.monthlyFree));
-      text = Number.isFinite(count) && count > 0 ? `${Math.min(count, 999999)} per month` : '';
-      break;
-    }
-    case 'on_request':
-      text = 'Charged on request only';
-      break;
-    case 'other':
-      text = String(condition.note ?? '').trim();
-      break;
-    default:
-      text = '';
-  }
+  const phrases = selectionPhrases(selection);
+  const note = String(selection.note ?? '').trim();
+  const text =
+    phrases.length === 1 && !note
+      ? phrases[0]
+      : [...phrases, note].filter(Boolean).join('. ');
   const joined = [text, tags].filter(Boolean).join(' ').trim();
   return joined || undefined;
 }
 
-/** Short words for a rule's condition, for lists. Empty when there is none. */
+/** Short words for a rule's conditions, for lists. Empty when there are none. */
 export function describeAdsRuleCondition(remarks: unknown): string {
-  const condition = parseAdsRuleCondition(remarks);
-  switch (condition.kind) {
-    case 'monthly_free':
-      return `${condition.monthlyFree} free each month`;
-    case 'sgt_free':
-      return 'Free for the scheduled ground time';
-    case 'remote_bay_free':
-      return 'Free at a remote bay';
-    case 'contact_bay_free':
-      return 'Free at a contact bay';
-    case 'on_request':
-      return 'Charged on request only';
-    case 'other':
-      return condition.note ?? '';
-    default:
-      return '';
-  }
+  const selection = parseAdsRuleSelection(remarks);
+  const parts: string[] = [];
+  if (selection.monthlyFree != null) parts.push(`${selection.monthlyFree} free each month`);
+  if (selection.sgtFree) parts.push('Free for the scheduled ground time');
+  if (selection.remoteBayFree) parts.push('Free at a remote bay');
+  if (selection.contactBayFree) parts.push('Free at a contact bay');
+  if (selection.onRequest) parts.push('Charged on request only');
+  if (selection.note) parts.push(selection.note);
+  return parts.join('. ');
 }

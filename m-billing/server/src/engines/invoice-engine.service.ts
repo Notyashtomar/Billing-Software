@@ -980,7 +980,9 @@ export class InvoiceEngineService {
       cumulativeMonthly: boolean;
       cumulativeRule: CumulativeMonthlyRule | null;
       standbyPercent: number | null;
-      /** Contract says free at this kind of bay, and the flight used it. */
+      /** Contract says this equipment is free only at one kind of bay. */
+      bayLimited: boolean;
+      /** That bay condition matches the bay the flight used. */
       bayFree: boolean;
       /** Scheduled ground time that is free for this time-based equipment. */
       sgtFreeMinutes: number | null;
@@ -1333,6 +1335,7 @@ export class InvoiceEngineService {
         cumulativeMonthly,
         cumulativeRule,
         standbyPercent: rowStandbyPercent,
+        bayLimited: conditions.focBay != null,
         bayFree:
           conditions.focBay != null && flightContext?.bayType === conditions.focBay,
         sgtFreeMinutes,
@@ -1371,7 +1374,18 @@ export class InvoiceEngineService {
           ? rows.reduce((sum, row) => sum + row.poolFree, 0)
           : rows.reduce((max, row) => Math.max(max, row.effectiveFree), 0);
       let charged = toWholeAdsUnits(Math.max(0, usedSum - groupFree));
-      if (rows.every((row) => row.bayFree)) {
+      const bayLimited = rows.every((row) => row.bayLimited);
+      const bayMatched = rows.every((row) => row.bayFree);
+      if (bayLimited && head.sgtFreeMinutes != null) {
+        // Both conditions: the scheduled ground time is free only at that bay.
+        // At the other bay the full use is charged, after the FOC count.
+        if (bayMatched) {
+          const minutes = rows.reduce((sum, row) => sum + row.usageMinutes, 0);
+          const beyond = minutes - head.sgtFreeMinutes;
+          charged = beyond > 0 ? toWholeAdsUnits(adsTimeBasedUnits(head.uom, beyond) ?? 0) : 0;
+          groupFree = Math.max(0, usedSum - charged);
+        }
+      } else if (bayMatched) {
         // Contract makes this equipment free at the bay the flight used.
         charged = 0;
         groupFree = usedSum;

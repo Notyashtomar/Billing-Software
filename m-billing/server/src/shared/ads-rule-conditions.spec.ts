@@ -25,6 +25,18 @@ describe('ADS rule conditions from the contract remark', () => {
     expect(parseAdsRuleConditions('FOC for Remote Bay CYI:KU-DEL-SGHA:2026-04-01:5%x1').focBay).toBe(
       'remote',
     );
+    expect(parseAdsRuleConditions('FOC for SGT time. FOC for Remote Bay')).toEqual({
+      sgtFree: true,
+      focBay: 'remote',
+      monthlyFreePool: null,
+      onRequestOnly: false,
+    });
+    expect(parseAdsRuleConditions('FOC for Contact bay. 12 per month')).toEqual({
+      sgtFree: false,
+      focBay: 'contact',
+      monthlyFreePool: 12,
+      onRequestOnly: false,
+    });
   });
 
   it('takes only the count from "900 Per month based on double daily flights"', () => {

@@ -28,11 +28,14 @@ export function toBillingYearMonth(value: Date | string | null | undefined): str
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function monthBoundsFromYearMonth(yearMonth: string): { monthStart: Date; monthEnd: Date } {
-  const [y, m] = yearMonth.split('-').map(Number);
-  const monthStart = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0, 0));
-  const monthEnd = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999));
-  return { monthStart, monthEnd };
+function newestRate<T extends { startingDate?: Date | string | null; updatedAt?: Date | string | null }>(
+  rates: T[],
+): T | undefined {
+  return [...rates].sort((a, b) => {
+    const updated = new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime();
+    if (updated !== 0) return updated;
+    return String(b.startingDate ?? '').localeCompare(String(a.startingDate ?? ''));
+  })[0];
 }
 
 @Injectable()
@@ -53,77 +56,39 @@ export class CurrencyEngineService {
   }
 
   async resolveFactor(
-    ctx: StationScopeContext,
+    _ctx: StationScopeContext,
     currencyCode: string,
     documentDate: Date,
     billingPeriodStart?: Date | null,
   ): Promise<number> {
     if (currencyCode === 'INR') return 1;
 
-    const stationCode = String(ctx.stationCode ?? '').trim().toUpperCase();
-    if (!stationCode) {
-      throw new NotFoundException(
-        `No exchange rate for ${currencyCode}: station is required`,
-      );
-    }
     const yearMonth =
       toBillingYearMonth(billingPeriodStart) ??
       toBillingYearMonth(documentDate);
     if (!yearMonth) {
       throw new NotFoundException(`No exchange rate for ${currencyCode}: invalid billing month`);
     }
-    const cacheKey = `${stationCode ?? ''}|${currencyCode.toUpperCase()}|${yearMonth}`;
+    const currency = currencyCode.toUpperCase();
+    // One ROE master for every station. Delhi's October rate is Chennai's October rate.
+    const cacheKey = `${currency}|${yearMonth}`;
     const cached = this.factorCache.get(cacheKey);
     if (cached && Date.now() - cached.at < 60_000) return cached.value;
 
-    const { monthStart, monthEnd } = monthBoundsFromYearMonth(yearMonth);
-    const currency = currencyCode.toUpperCase();
-
-    const exactStation = { stationCode };
-
-    const monthRate = await this.rateModel
-      .findOne({
-        currencyCode: currency,
-        startingDate: { $gte: monthStart, $lte: monthEnd },
-        ...exactStation,
-      })
-      .sort({ startingDate: -1 })
-      .lean();
+    const rates = await this.rateModel.find({ currencyCode: currency }).lean();
+    const monthRate = newestRate(
+      rates.filter((rate) => toBillingYearMonth(rate.startingDate) === yearMonth),
+    );
     let resolved = monthRate?.rateToINR;
 
     if (resolved == null) {
-      // Also match rates stored as local-midnight first-of-month (legacy creates).
-      const localMonthStart = new Date(Number(yearMonth.slice(0, 4)), Number(yearMonth.slice(5, 7)) - 1, 1);
-      const localMonthEnd = new Date(
-        Number(yearMonth.slice(0, 4)),
-        Number(yearMonth.slice(5, 7)),
-        0,
-        23,
-        59,
-        59,
-        999,
+      const earlier = newestRate(
+        rates.filter((rate) => {
+          const month = toBillingYearMonth(rate.startingDate);
+          return month != null && month <= yearMonth;
+        }),
       );
-      const localMonthRate = await this.rateModel
-        .findOne({
-          currencyCode: currency,
-          startingDate: { $gte: localMonthStart, $lte: localMonthEnd },
-          ...exactStation,
-        })
-        .sort({ startingDate: -1 })
-        .lean();
-      resolved = localMonthRate?.rateToINR;
-    }
-
-    if (resolved == null) {
-      const fallback = await this.rateModel
-        .findOne({
-          currencyCode: currency,
-          startingDate: { $lte: monthEnd },
-          ...exactStation,
-        })
-        .sort({ startingDate: -1 })
-        .lean();
-      resolved = fallback?.rateToINR;
+      resolved = earlier?.rateToINR;
     }
     if (resolved == null) {
       throw new NotFoundException(

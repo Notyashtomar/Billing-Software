@@ -238,11 +238,10 @@ export class BillingExchangeRatesService {
     private readonly auditEngine: AuditEngineService,
   ) {}
 
-  async list(ctx: StationScopeContext) {
-    const items = await this.rateModel
-      .find(StationScope.filter({}, ctx))
-      .sort({ startingDate: -1 })
-      .lean();
+  async list(_ctx: StationScopeContext) {
+    const items = dedupeExchangeRates(
+      await this.rateModel.find().sort({ startingDate: -1 }).lean(),
+    );
     return successResponse({ items, total: items.length });
   }
 
@@ -251,17 +250,17 @@ export class BillingExchangeRatesService {
     const startingDate = resolveExchangeRateStartingDate(dto);
     const currencyCode = dto.currencyCode.toUpperCase();
 
-    const existing = await this.rateModel.findOne(
-      StationScope.filter({ currencyCode, startingDate }, ctx),
-    );
+    const existing = await this.ratesForMonth(currencyCode, startingDate);
 
-    if (existing) {
-      existing.rateToINR = dto.rateToINR;
-      if (dto.source) existing.source = dto.source;
-      await existing.save();
+    if (existing.length > 0) {
+      for (const row of existing) {
+        row.rateToINR = dto.rateToINR;
+        if (dto.source) row.source = dto.source;
+        await row.save();
+      }
       await this.auditEngine.log({
         entityType: 'exchange_rate',
-        entityId: existing._id,
+        entityId: existing[0]._id,
         action: 'updated',
         userId: actor.userId,
         userName: actor.userName,
@@ -269,7 +268,7 @@ export class BillingExchangeRatesService {
         stationCode,
         changes: { rateToINR: dto.rateToINR, source: dto.source, upsertMonth: true },
       });
-      return successResponse(existing.toObject());
+      return successResponse(existing[0].toObject());
     }
 
     const created = await this.rateModel.create(
@@ -297,7 +296,7 @@ export class BillingExchangeRatesService {
     return successResponse(created.toObject());
   }
 
-  async getEffective(ctx: StationScopeContext, query: EffectiveExchangeRateQueryDto) {
+  async getEffective(_ctx: StationScopeContext, query: EffectiveExchangeRateQueryDto) {
     const currencyCode = query.currencyCode.toUpperCase();
     if (currencyCode === 'INR') {
       throw new NotFoundException('INR does not use an exchange rate');
@@ -313,69 +312,41 @@ export class BillingExchangeRatesService {
     })();
     if (!yearMonth) throw new NotFoundException('No exchange rate for date');
 
-    const [y, m] = yearMonth.split('-').map(Number);
-    const monthStart = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0, 0));
-    const monthEnd = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999));
-    const localMonthStart = new Date(y, m - 1, 1);
-    const localMonthEnd = new Date(y, m, 0, 23, 59, 59, 999);
-
-    const monthRate = await this.rateModel
-      .findOne(
-        StationScope.filter(
-          {
-            currencyCode,
-            startingDate: { $gte: monthStart, $lte: monthEnd },
-          },
-          ctx,
-        ),
-      )
-      .sort({ startingDate: -1 })
-      .lean();
+    const saved = await this.rateModel.find({ currencyCode }).lean();
+    const monthRate = dedupeExchangeRates(
+      saved.filter((rate) => exchangeRateMonth(rate.startingDate) === yearMonth),
+    )[0];
     if (monthRate) return successResponse(monthRate);
 
-    const localMonthRate = await this.rateModel
-      .findOne(
-        StationScope.filter(
-          {
-            currencyCode,
-            startingDate: { $gte: localMonthStart, $lte: localMonthEnd },
-          },
-          ctx,
-        ),
-      )
-      .sort({ startingDate: -1 })
-      .lean();
-    if (localMonthRate) return successResponse(localMonthRate);
-
-    const rate = await this.rateModel
-      .findOne(
-        StationScope.filter(
-          {
-            currencyCode,
-            startingDate: { $lte: monthEnd },
-          },
-          ctx,
-        ),
-      )
-      .sort({ startingDate: -1 })
-      .lean();
+    const rate = dedupeExchangeRates(
+      saved.filter((row) => {
+        const month = exchangeRateMonth(row.startingDate);
+        return month != null && month <= yearMonth;
+      }),
+    )[0];
     if (!rate) throw new NotFoundException('No exchange rate for date');
     return successResponse(rate);
   }
 
   async update(
-    ctx: StationScopeContext,
+    _ctx: StationScopeContext,
     id: string,
     dto: UpdateExchangeRateDto,
     actor: BillingActor,
   ) {
     const doc = await this.rateModel.findById(id);
     if (!doc) throw new NotFoundException('Exchange rate not found');
-    StationScope.assertOwnership(doc, ctx);
 
     if (dto.rateToINR !== undefined) doc.rateToINR = dto.rateToINR;
     if (dto.source) doc.source = dto.source;
     await doc.save();
+    const copies = await this.ratesForMonth(doc.currencyCode, doc.startingDate);
+    for (const copy of copies) {
+      if (String(copy._id) === String(doc._id)) continue;
+      if (dto.rateToINR !== undefined) copy.rateToINR = dto.rateToINR;
+      if (dto.source) copy.source = dto.source;
+      await copy.save();
+    }
 
     await this.auditEngine.log({
       entityType: 'exchange_rate',
@@ -391,13 +362,15 @@ export class BillingExchangeRatesService {
     return successResponse(doc.toObject());
   }
 
-  async remove(ctx: StationScopeContext, id: string, actor: BillingActor) {
+  async remove(_ctx: StationScopeContext, id: string, actor: BillingActor) {
     const doc = await this.rateModel.findById(id);
     if (!doc) throw new NotFoundException('Exchange rate not found');
-    StationScope.assertOwnership(doc, ctx);
 
     const snapshot = doc.toObject();
-    await doc.deleteOne();
+    const copies = await this.ratesForMonth(doc.currencyCode, doc.startingDate);
+    for (const copy of copies) {
+      await copy.deleteOne();
+    }
 
     await this.auditEngine.log({
       entityType: 'exchange_rate',
@@ -416,6 +389,45 @@ export class BillingExchangeRatesService {
 
     return successResponse({ deleted: true, id });
   }
+
+  /** Every station's copy of this currency and billing month. */
+  private async ratesForMonth(currencyCode: string, startingDate: Date) {
+    const month = exchangeRateMonth(startingDate);
+    const saved = await this.rateModel.find({ currencyCode: currencyCode.toUpperCase() });
+    return saved.filter((row) => exchangeRateMonth(row.startingDate) === month);
+  }
+}
+
+function exchangeRateMonth(value: Date | string | null | undefined): string | null {
+  if (value == null) return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString().slice(0, 7);
+  }
+  const match = /^(\d{4})-(\d{2})/.exec(String(value));
+  return match ? `${match[1]}-${match[2]}` : null;
+}
+
+function dedupeExchangeRates<
+  T extends {
+    currencyCode?: string;
+    startingDate?: Date | string;
+    updatedAt?: Date | string;
+  },
+>(rates: T[]): T[] {
+  const newest = [...rates].sort((a, b) => {
+    const updated = new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime();
+    if (updated !== 0) return updated;
+    return String(b.startingDate ?? '').localeCompare(String(a.startingDate ?? ''));
+  });
+  const seen = new Set<string>();
+  const unique: T[] = [];
+  for (const rate of newest) {
+    const key = `${String(rate.currencyCode ?? '').toUpperCase()}|${exchangeRateMonth(rate.startingDate) ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(rate);
+  }
+  return unique.sort((a, b) => String(b.startingDate ?? '').localeCompare(String(a.startingDate ?? '')));
 }
 
 function resolveExchangeRateStartingDate(dto: CreateExchangeRateDto): Date {
