@@ -270,8 +270,9 @@ export class BillingPreparationService {
 
   /**
    * Newest-first page without asking MongoDB to sort full flight documents.
-   * A blocking sort of ADS rows (snapshots included) exceeds the 32MB limit.
-   * Sort keys are only `_id` and `updatedAt`; full rows are loaded for the page.
+   * find().select() still sorts the whole document, and ADS snapshots exceed
+   * the 32MB in-memory sort limit. Project the sort keys first, then sort.
+   * Full rows are loaded only for the page.
    */
   private async listPageNewestFirst(
     filter: Record<string, unknown>,
@@ -279,12 +280,14 @@ export class BillingPreparationService {
     limit: number,
   ) {
     const keys = await this.preparationModel
-      .find(filter)
-      .select({ updatedAt: 1 })
-      .sort({ updatedAt: -1, _id: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean<Array<{ _id: Types.ObjectId; updatedAt?: Date }>>();
+      .aggregate<{ _id: Types.ObjectId; updatedAt?: Date }>([
+        { $match: filter },
+        { $project: { updatedAt: 1 } },
+        { $sort: { updatedAt: -1, _id: -1 } },
+        { $skip: skip },
+        { $limit: limit },
+      ])
+      .allowDiskUse(true);
 
     const pageIds = keys.map((row) => row._id);
     if (pageIds.length === 0) return [];
