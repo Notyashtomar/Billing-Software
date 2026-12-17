@@ -1493,11 +1493,9 @@ export class BillingInvoiceDraftsService {
     } catch {
       // Still rebuild from current prep + live contract compose.
     }
-    if (keptRates > 0) {
-      throw new BadRequestException(
-        `Invoice was not regenerated. ${keptRates} flight${keptRates === 1 ? '' : 's'} on this draft no longer ${keptRates === 1 ? 'has' : 'have'} an active contract rate or price card for ${header.customerCode}, so regenerating would set the rate to 0. The existing rates were kept. Check the airline's contract and price cards, then regenerate again.`,
-      );
-    }
+    // Flights that would drop to a zero rate keep the price already on the row.
+    // The draft is still rebuilt so a line-shape change (conditional bands,
+    // ground time) shows up when the user clicks Regenerate invoice.
 
     const linked = await this.preparationModel
       .find({
@@ -1546,6 +1544,7 @@ export class BillingInvoiceDraftsService {
         recomputeFromPreparation: true,
         customerCode: header.customerCode,
         source: 'invoice-detail-recompute-button',
+        keptRates,
         ignoredMasters: [...BILLING_INVOICE_IGNORED_MASTERS],
       },
     );

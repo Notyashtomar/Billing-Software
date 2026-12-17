@@ -4,7 +4,7 @@ How to do each billing job on screen. Written for the billing team, not for deve
 
 This guide is kept current. Every change to a billing page updates the section for that page and adds a line to the [change log](#change-log) at the bottom.
 
-Last updated: 11 December 2026
+Last updated: 17 December 2026
 
 ## Contents
 
@@ -17,6 +17,7 @@ Last updated: 11 December 2026
 - [ADS unbilled usage](#ads-unbilled-usage)
 - [Other charges](#other-charges)
 - [Payments](#payments)
+- [Equipment master](#equipment-master)
 - [Preparation: refreshing flights](#preparation-refreshing-flights)
 - [What the system cannot do yet](#what-the-system-cannot-do-yet)
 - [Change log](#change-log)
@@ -233,6 +234,20 @@ A BHS price row has a flight operation: **Scheduled** or **Additional**.
 - An airline with no Additional row is charged the Scheduled price for those flights.
 - A charter that is not on the flight report at all is billed from Preparation → Custom.
 
+### Conditional rates on one card
+
+Edit a BHS rate card and turn on **Add conditional rates** when the price depends on terminal and how many flights the airline has operated.
+
+1. Choose **One aircraft**, **Several aircraft**, or **Aircraft on the contract**.
+2. For each band, choose the terminal (T1, T2, or Any), Domestic or International, the flight-count range, and the price.
+3. Leave **Flights to** blank when the price applies from that count upward.
+4. Click **Add condition** for another band. Domestic T1, flights 501 to 600, price 24834 is one condition.
+5. Save. While this switch is on, the single price box is hidden and only these bands are charged.
+
+On the invoice, one band is one line for that aircraft and flight category. Flights within 75 minutes of ground time stay on that line. Flights beyond 75 minutes are the next line, at the band price plus the extra ground-time percent. The last band ends at the last flight of the month, for example 601 to 835. A domestic flight at another terminal uses these bands when the card has domestic prices for only one terminal.
+
+Leave the switch off for a card that has one price. Cards saved before this switch are unchanged.
+
 ### Adhoc rates for the station
 
 Choose **RAF** on the Rate cards page to see **Adhoc rates for this station**.
@@ -372,6 +387,18 @@ Shows every issued invoice with what was received, what is still owed, and inter
 - Interest is shown for information. It is not added to any invoice. To charge it, raise a custom bill from Preparation → Custom.
 - Recording a payment never changes the invoice itself.
 
+## Equipment master
+
+**Where:** Equipment Master
+
+The list of equipment, services, and manpower. It is the same at every station.
+
+- **Code** is the short name for that row, such as ACU or GPU. Leave Code blank, enter the name, and leave the field: the code is filled in from the name.
+- Each equipment, service, and manpower has its own code. A code that is already used is refused, and the row is not saved.
+- **Description** is the name shown on bills and agreements.
+- **Type** is Equipment Used, Service Wise, or Manpower.
+- Open a row to edit its units of measure. Fields save when you leave them.
+
 ## Preparation: refreshing flights
 
 **Where:** Workflow → Preparation
@@ -394,6 +421,10 @@ Newest first. One line per change that a user would notice.
 
 | Date | Page | Change |
 | --- | --- | --- |
+| 17 Dec 2026 | Equipment Master | Every equipment, service, and manpower has its own short code, taken from the name. A blank code is filled in on save. A code already in use is refused. |
+| 17 Dec 2026 | Invoice detail | Regenerate invoice rebuilds the draft even when a flight keeps its saved rate. The lines on the page update from that rebuild. |
+| 17 Dec 2026 | Invoices, BHS | An airline with conditional rates gets one invoice line per band and ground-time side. The same aircraft and category is not split into extra prices. |
+| 17 Dec 2026 | Rate cards, BHS | Conditional rates hide the single price. Apply the bands to one aircraft, several aircraft, or the aircraft on the contract. |
 | 11 Dec 2026 | ADS usage | The flight-type tiles and colour chips are gone. Equipment in use, chargeable counts, the agreement price, and whether the name is on the ADS rules are on one list. Finding an equipment no longer lags. |
 | 11 Dec 2026 | Rate cards, ADS | Handling types, the agreement, and the equipment buttons share one line. The table starts under that line. |
 | 11 Dec 2026 | Rate cards, ADS | The equipment table fills the screen. Scroll for Bill BME, the station tariff switch, and Save changes. |

@@ -358,7 +358,7 @@ export function EquipmentMasterPage({ api }: { api: BillingApi }) {
     <>
       <BillingPageHeader
         title="Equipment Master"
-        description="The station catalog of equipment, services, and manpower. Each code keeps its own units of measure."
+        description="Equipment, services, and manpower for every station. Each one has its own code, taken from the name when Code is left blank."
         actions={
           <div className={billingUi.pageHeaderActions}>
             <input
@@ -622,8 +622,8 @@ export function EquipmentMasterPage({ api }: { api: BillingApi }) {
             {filtered.length === 1 ? ' code' : ' codes'}
             {filtered.length !== rows.length ? ` of ${rows.length}` : ''}
           </p>
-          <p className="hidden text-xs text-[color:var(--billing-text-muted)] sm:block">
-            Fields save when you leave them. Open a row to edit its units.
+            <p className="hidden text-xs text-[color:var(--billing-text-muted)] sm:block">
+            Leave Code blank to fill it from the name. A code can only be used once.
           </p>
         </div>
         <div className="billing-table-scroll max-h-[70vh] overflow-auto">
@@ -787,7 +787,8 @@ function EquipmentMasterRows({
           <input
             value={row.itemNo}
             disabled={busy}
-            aria-label={`Equipment number ${label}`}
+            placeholder="From the name"
+            aria-label={`Code for ${label}`}
             onChange={(event) => onPatch({ itemNo: event.target.value })}
             onBlur={(event) => onSave({ ...row, itemNo: event.target.value })}
             className={`${inputClass} min-w-[7rem] font-semibold tracking-wide`}

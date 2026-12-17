@@ -54,6 +54,8 @@ describe('aircraft-type-match.util', () => {
   it('uses the airline parent or similar price-card type for a flight variant', () => {
     expect(aircraftTokenMatchesFlight('A321', 'A321-200')).toBe(true);
     expect(aircraftTokenMatchesFlight('A320-200', 'A320')).toBe(true);
+    expect(aircraftTokenMatchesFlight('A330-300', 'A330')).toBe(true);
+    expect(aircraftTokenMatchesFlight('A330', 'A330-300')).toBe(true);
     expect(aircraftTokenMatchesFlight('B787-9', 'B787-900')).toBe(true);
     expect(aircraftTokenMatchesFlight('A20N', 'A320')).toBe(true);
     expect(aircraftTokenMatchesFlight('B38M', 'B737-800')).toBe(true);
@@ -91,6 +93,30 @@ describe('aircraft-type-match.util', () => {
     expect(rateCardMatchesFlightAircraft(card, 'B777-200')).toBe(true);
     expect(rateCardMatchesFlightAircraft(card, 'A330')).toBe(true);
     expect(rateCardMatchesFlightAircraft(card, 'B737-800')).toBe(false);
+  });
+
+  it('forces a subtype onto the parent rate and keeps a specific subtype rate', () => {
+    const parent = {
+      aircraftType: 'A330/B777/B747',
+      category: 'Int',
+      price: 3350,
+      validFrom: '2025-11-15',
+    };
+    const specific = {
+      aircraftType: 'A330-200',
+      category: 'Int',
+      price: 4000,
+      validFrom: '2025-11-15',
+    };
+    expect(rateCardMatchesFlightAircraft(parent, 'A330-200')).toBe(true);
+    expect(pickBestRateCardForFlight([parent], 'A330-200', 'International')?.price).toBe(3350);
+    expect(pickBestRateCardForFlight([parent], 'B747-400', 'International')?.price).toBe(3350);
+    expect(pickBestRateCardForFlight([parent, specific], 'A330-200', 'International')?.price).toBe(
+      4000,
+    );
+    expect(pickBestRateCardForFlight([parent, specific], 'B777-300ER', 'International')?.price).toBe(
+      3350,
+    );
   });
 
   it('strips flight-count notes before matching grouped aircraft', () => {
@@ -145,6 +171,24 @@ describe('aircraft-type-match.util', () => {
       'A320',
     );
     expect(pickBestRateCardForFlight(cards, 'A321-200', 'International')?.aircraftType).toBeUndefined();
+    expect(
+      pickBestRateCardForFlight(cards, 'A321-200', 'International', undefined, undefined, {
+        narrowBody200Sibling: true,
+      })?.aircraftType,
+    ).toBe('A320');
+    expect(
+      pickBestRateCardForFlight(
+        [
+          ...cards,
+          { aircraftType: 'A321', category: 'Int', validFrom: '2026-07-01', price: 2100 },
+        ],
+        'A321-200',
+        'International',
+        undefined,
+        undefined,
+        { narrowBody200Sibling: true },
+      )?.price,
+    ).toBe(2100);
   });
 
   it('keeps separate prices when two stems on the same ICAO are priced apart', () => {

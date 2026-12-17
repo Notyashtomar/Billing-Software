@@ -3,9 +3,12 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  Min,
   ArrayMinSize,
   ValidateNested,
 } from 'class-validator';
@@ -104,6 +107,28 @@ export class ListBillingPriceCardAirlinesQueryDto {
   customerCode?: string;
 }
 
+export class PriceCardConditionalRateDto {
+  @IsIn(['', 'T1', 'T2'])
+  terminal: '' | 'T1' | 'T2';
+
+  @IsIn(['Dom', 'Int'])
+  category: 'Dom' | 'Int';
+
+  @IsInt()
+  @Min(1)
+  fromCount: number;
+
+  /** Empty means this flight count and above. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  toCount?: number | null;
+
+  @IsNumber()
+  @Min(0)
+  price: number;
+}
+
 export class UpdateBillingPriceCardAirlineDto {
   @IsString()
   airlineName: string;
@@ -139,4 +164,24 @@ export class UpdateBillingPriceCardAirlineDto {
   @IsOptional()
   @IsNumber()
   incrementalPrice?: number;
+
+  /**
+   * Present only when the editor saved conditional bands.
+   * Omitted leaves whatever is already stored on the card.
+   */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PriceCardConditionalRateDto)
+  conditionalRates?: PriceCardConditionalRateDto[];
+
+  /** Omitted keeps the card on its one aircraft type. */
+  @IsOptional()
+  @IsIn(['single', 'multiple', 'contract'])
+  aircraftScope?: 'single' | 'multiple' | 'contract';
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  aircraftTypes?: string[];
 }

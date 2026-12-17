@@ -70,6 +70,14 @@ export interface BillingSourceRow {
     incrementalPrice?: number;
     /** Card price and the clause steps that produced unitPrice. */
     rateOrigin?: Record<string, unknown>;
+    /** Terminal, category, and flight-count bands saved on this rate card. */
+    conditionalRates?: Array<{
+      terminal: '' | 'T1' | 'T2';
+      category: 'Dom' | 'Int';
+      fromCount: number;
+      toCount: number | null;
+      price: number;
+    }>;
   };
   validationStatus: {
     passed: boolean;

@@ -97,6 +97,8 @@ export function normalizeFlightCategory(raw: string): 'Dom' | 'Int' | 'Ta' | nul
 type RateCardAircraftShape = {
   aircraftType?: string | null;
   category?: string | null;
+  /** Missing means this card prices only its own aircraft type. */
+  aircraftScope?: 'single' | 'multiple' | 'contract' | null;
 };
 
 function rateCardFlightCategory(
@@ -162,6 +164,30 @@ function aircraftSubtypeTag(compact: string): string {
   if (compact.includes('MAX')) return 'MAX';
   if (compact.includes('NEO')) return 'NEO';
   return '';
+}
+
+/**
+ * A320-200 and A321-200 are one aircraft when the airline has not priced them
+ * apart. Neo and CEO labels stay on their own cards.
+ */
+export function isClassicNarrowBody200Sibling(flightAircraft: string, token: string): boolean {
+  const flight = classicNarrowBody200(flightAircraft);
+  const card = classicNarrowBody200(token);
+  return flight != null && card != null && flight !== card;
+}
+
+function classicNarrowBody200(raw: string): 'A320' | 'A321' | null {
+  const compact = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (!compact || compact.includes('NEO') || compact.includes('CEO') || compact === 'A20N' || compact === 'A21N') {
+    return null;
+  }
+  const canonical = canonicalAircraft(raw);
+  if (canonical === 'A320' || canonical === 'A320200') return 'A320';
+  if (canonical === 'A321' || canonical === 'A321200') return 'A321';
+  return null;
 }
 
 export function aircraftTokenMatchesFlight(
@@ -378,13 +404,28 @@ export function pickBestRateCardForFlight<
   categoryOfFlight: string,
   icaoOf?: (aircraftType: string) => string | null,
   contractAircraft?: string[] | null,
+  options?: { narrowBody200Sibling?: boolean },
 ): T | null {
   const flight = flightAircraft.trim();
-  let matching = candidates.filter(
-    (card) =>
-      rateCardMatchesFlightCategory(card, categoryOfFlight) &&
-      rateCardMatchesFlightAircraft(card, flight),
-  );
+  let matching = candidates.filter((card) => {
+    if (!rateCardMatchesFlightCategory(card, categoryOfFlight)) return false;
+    if (card.aircraftScope === 'contract') {
+      return flightListedOnContractAircraft(flight, contractAircraft);
+    }
+    return rateCardMatchesFlightAircraft(card, flight);
+  });
+
+  // A321-200 uses the A320-200 rate only when this airline has no A321 card of its own.
+  if (matching.length === 0 && options?.narrowBody200Sibling && flight) {
+    const sibling = candidates.filter(
+      (card) =>
+        rateCardMatchesFlightCategory(card, categoryOfFlight) &&
+        rateCardAircraftTokens(card).some((token) =>
+          isClassicNarrowBody200Sibling(flight, token),
+        ),
+    );
+    if (sibling.length > 0) matching = sibling;
+  }
 
   // A flight type missing from the card borrows the price of another type
   // that stores the same ICAO, when that airline has not priced the stem apart.

@@ -622,6 +622,7 @@ export class BillingSourceEnrichmentService {
       categoryOfFlight,
       this.storedIcaoOf(cache),
       contractAircraft,
+      { narrowBody200Sibling: true },
     );
   }
 
@@ -775,6 +776,7 @@ export class BillingSourceEnrichmentService {
     customerCode: string,
     billingDate: Date,
     operationalData: Record<string, unknown>,
+    contractAircraft?: string[] | null,
   ): BhsPackagePriceRow | null {
     const entries = (cache.bhsEntriesByCustomer.get(customerCode) ?? []).filter(
       (entry) =>
@@ -807,6 +809,8 @@ export class BillingSourceEnrichmentService {
           flightOperation: entry.flightOperation,
           incrementalFlightsActive: entry.incrementalFlightsActive,
           incrementalPrice: entry.incrementalPrice,
+          conditionalRates: entry.conditionalRates,
+          aircraftScope: entry.aircraftScope,
         })),
         isAdditionalBhsFlight(operationalData),
       ),
@@ -814,6 +818,7 @@ export class BillingSourceEnrichmentService {
       categoryOfFlight,
       tariffCode,
       this.storedIcaoOf(cache),
+      contractAircraft,
     );
   }
 
@@ -891,6 +896,7 @@ export class BillingSourceEnrichmentService {
             rulesOwner,
             billingDate,
             input.operationalData,
+            (contract as { aircraftTypes?: string[] } | null)?.aircraftTypes,
           )
         : null;
     const bhsPackagePriceRaw = packagePriceFromEntry(bhsPackage);
@@ -1539,6 +1545,9 @@ export class BillingSourceEnrichmentService {
                 : 'No rate card for service',
         ...(!isAds && pricingBasis ? { pricingBasis } : {}),
         ...(rateOrigin ? { rateOrigin } : {}),
+        ...(bhsPackage?.conditionalRates && bhsPackage.conditionalRates.length > 0
+          ? { conditionalRates: bhsPackage.conditionalRates }
+          : {}),
         ...(isAds
           ? {
               usedUnits,

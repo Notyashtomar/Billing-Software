@@ -1987,6 +1987,98 @@ describe('InvoiceEngineService', () => {
     expect(ads).toHaveLength(1);
   });
 
+  it('prints one conditional-rate line per band and ground-time side', async () => {
+    const conditionalRates = [
+      { terminal: 'T1' as const, category: 'Dom' as const, fromCount: 1, toCount: 1, price: 25603 },
+      { terminal: 'T1' as const, category: 'Dom' as const, fromCount: 2, toCount: null, price: 24834 },
+    ];
+    const contract = {
+      _id: new Types.ObjectId(),
+      conditionalCharges: { extraGroundTimeAdditionalPercent: 20 },
+    };
+    const row = (
+      atdTime: string,
+      snapshot: Record<string, unknown>,
+    ) =>
+      ({
+        _id: new Types.ObjectId(),
+        customerCode: 'QP',
+        customerName: 'Akasa',
+        billingPeriodStart: new Date('2026-11-01'),
+        billingPeriodEnd: new Date('2026-11-30'),
+        sourceType: 'scheduled_flight',
+        sourceRef: { serialNo: atdTime, flightNo: atdTime },
+        operationalSnapshot: {
+          categoryOfFlight: 'Domestic',
+          terminal: 'T1',
+          typeOfFlight: 'Turnaround',
+          typeOfHandling: 'Scheduled',
+          aircraftType: 'B737-800',
+          atdDate: '2026-11-18',
+          atdTime,
+          ...snapshot,
+        },
+        rateMatch: { serviceCode: 'Scheduled Flight', unitPrice: 25603, conditionalRates },
+      }) as never;
+
+    const composed = await service.composeFromPreparation(
+      {} as never,
+      [
+        row('09:00', {}),
+        row('10:00', { typeOfHandling: 'Additional' }),
+        row('11:00', { terminal: 'T3' }),
+        row('12:00', {
+          ataDate: '2026-11-18',
+          ataTime: '10:00',
+          atdDate: '2026-11-18',
+          atdTime: '12:00',
+        }),
+        row('13:00', { rateMatch: undefined }) as never,
+      ].map((record, index) =>
+        index === 4
+          ? ({
+              ...(record as object),
+              operationalSnapshot: {
+                ...(record as { operationalSnapshot: Record<string, unknown> }).operationalSnapshot,
+              },
+              rateMatch: { serviceCode: 'Scheduled Flight', unitPrice: 1000 },
+            } as never)
+          : record,
+      ),
+      new Date('2026-11-30'),
+      'INR',
+      contract,
+    );
+
+    const conditional = composed.lines.filter((line) => line.unitPrice !== 1000);
+    expect(conditional.map((line) => ({
+      description: line.description,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+    }))).toEqual([
+      {
+        description:
+          'Charges for Turnaround handling [1 to 1 flights] [within 75 minutes ground time]',
+        quantity: 1,
+        unitPrice: 25603,
+      },
+      {
+        description:
+          'Charges for Turnaround handling [2 to 4 flights] [within 75 minutes ground time]',
+        quantity: 2,
+        unitPrice: 24834,
+      },
+      {
+        description:
+          'Charges for Turnaround handling [2 to 4 flights] [beyond 75 minutes ground time]',
+        quantity: 1,
+        unitPrice: 29800.8,
+      },
+    ]);
+    const flat = composed.lines.find((line) => line.unitPrice === 1000);
+    expect(flat?.description).toBe('Charges for Turnaround handling');
+  });
+
   describe('AERA ceiling flag', () => {
     const delOrder = {
       orderNumber: '34/2022-23',

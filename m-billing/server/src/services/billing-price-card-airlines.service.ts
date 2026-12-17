@@ -28,6 +28,7 @@ import {
 } from '../dto/billing-price-card-airline.dto';
 import { withBillingTransaction } from '../common/billing-transaction';
 import { pickAnnualIncrease } from '../utils/clause-annual-increase.util';
+import { sanitizePriceCardConditionalRates } from '../utils/price-card-conditional-rates.util';
 import {
   dayBeforeEnd,
   planPriceCardRevision,
@@ -490,13 +491,36 @@ export class BillingPriceCardAirlinesService {
     if (!doc || !doc.active) throw new NotFoundException('Price card airline entry not found');
     StationScope.assertOwnership(doc, ctx);
 
-    const aircraftType = dto.aircraftType.trim();
+    const conditionalRates =
+      dto.conditionalRates !== undefined
+        ? sanitizePriceCardConditionalRates(dto.conditionalRates)
+        : undefined;
+    const hasConditional = (conditionalRates ?? doc.conditionalRates ?? []).length > 0;
+    const aircraftScope =
+      dto.aircraftScope === 'multiple' || dto.aircraftScope === 'contract'
+        ? dto.aircraftScope
+        : dto.aircraftScope === 'single'
+          ? 'single'
+          : doc.aircraftScope;
+    const listedAircraft = (dto.aircraftTypes ?? [])
+      .map((value) => value.trim().toUpperCase())
+      .filter(Boolean);
+    let aircraftType = dto.aircraftType.trim();
+    if (aircraftScope === 'multiple') {
+      if (listedAircraft.length === 0) {
+        throw new BadRequestException('Choose at least one aircraft for this rate card.');
+      }
+      aircraftType = listedAircraft.join('/');
+    } else if (aircraftScope === 'contract') {
+      aircraftType = 'Contract aircraft';
+    }
     if (!aircraftType) {
       throw new BadRequestException('Aircraft type is required.');
     }
 
     if (doc.handlingType === 'BHS') {
-      if (dto.price == null || !Number.isFinite(dto.price) || dto.price < 0) {
+      const flatPriceMissing = dto.price == null || !Number.isFinite(dto.price) || dto.price < 0;
+      if (flatPriceMissing && !hasConditional) {
         throw new BadRequestException('Price is required for BHS airline entries.');
       }
     }
@@ -520,7 +544,15 @@ export class BillingPriceCardAirlinesService {
     doc.aircraftType = aircraftType;
     doc.category = dto.category;
     if (doc.handlingType === 'BHS') {
-      doc.price = dto.price;
+      if (dto.conditionalRates !== undefined) {
+        doc.price = hasConditional ? undefined : dto.price;
+      } else if (dto.price != null) {
+        doc.price = dto.price;
+      }
+      doc.aircraftScope = aircraftScope === 'multiple' || aircraftScope === 'contract' ? aircraftScope : undefined;
+      doc.aircraftTypes = aircraftScope === 'multiple' ? listedAircraft : undefined;
+      doc.markModified('aircraftScope');
+      doc.markModified('aircraftTypes');
       doc.flightOperation = dto.flightOperation === 'additional' ? 'additional' : 'scheduled';
       const incrementalOn = dto.incrementalFlightsActive === true;
       doc.incrementalFlightsActive = incrementalOn;
@@ -540,6 +572,11 @@ export class BillingPriceCardAirlinesService {
         const code = String(doc.customerCode ?? '').trim().toUpperCase();
         const currencyByCustomer = await this.currencyByCustomer(doc.stationCode, [code]);
         doc.currencyCode = currencyByCustomer.get(code) ?? 'INR';
+      }
+      if (dto.conditionalRates !== undefined) {
+        const saved = sanitizePriceCardConditionalRates(dto.conditionalRates);
+        doc.conditionalRates = saved.length > 0 ? saved : undefined;
+        doc.markModified('conditionalRates');
       }
     }
     await doc.save();
