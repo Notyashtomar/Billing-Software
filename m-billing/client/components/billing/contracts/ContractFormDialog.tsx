@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
-import { ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import {
   ContractAlert,
   ContractField,
@@ -26,7 +26,7 @@ import {
   legacyCategoryFromSectors,
   type ContractSector,
 } from './ContractControls';
-import { ContractClausesEditor } from './ContractClausesEditor';
+import { clauseMatchesSghaSearch, ContractClausesEditor } from './ContractClausesEditor';
 import { ContractAircraftTypePicker } from './ContractAircraftTypePicker';
 import { ContractPdfPanel, type ContractPdfState } from './ContractPdfPanel';
 import Link from 'next/link';
@@ -46,6 +46,7 @@ import { formatBillingDate } from '@/lib/billing-shared/billing-date-format';
 import {
   clausesFromContract,
   defaultContractClauses,
+  isSghaTabClauseType,
 } from '@/lib/billing-shared/contract-clauses';
 import {
   conditionalChargesFromContract,
@@ -58,7 +59,6 @@ import {
   fetchAdvanceAircraftMasterTypes,
   fetchContractAircraftTypeOptions,
 } from '@/lib/billing-shared/contract-aircraft-types';
-import { ContractBhsVolumeEditor } from './ContractBhsVolumeEditor';
 import {
   validateBhsVolumeSchedules,
 } from '@/lib/billing-shared/bhs-volume-schedule';
@@ -143,6 +143,23 @@ const DIVERTED_PERCENT_FIELDS = [
   },
 ] as const;
 
+const SghaSearchContext = createContext('');
+
+/** Higher rank means a closer match to the characters typed so far. -1 is no match. */
+function sghaTermRank(title: string, description: string, query: string): number {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return 0;
+  const name = title.toLowerCase();
+  const detail = description.toLowerCase();
+  if (name.startsWith(needle)) return 4000 + needle.length;
+  if (name.split(/[^a-z0-9]+/).some((word) => word.startsWith(needle))) return 3000 + needle.length;
+  const inTitle = name.indexOf(needle);
+  if (inTitle >= 0) return 2000 - inTitle;
+  const inDetail = detail.indexOf(needle);
+  if (inDetail >= 0) return 1000 - Math.min(inDetail, 500);
+  return -1;
+}
+
 function SghaDisclosure({
   open,
   onToggle,
@@ -156,17 +173,21 @@ function SghaDisclosure({
   description: string;
   children: ReactNode;
 }) {
+  const query = useContext(SghaSearchContext);
+  const rank = sghaTermRank(title, description, query);
+  const searching = query.trim().length > 0;
+  if (searching && rank < 0) return null;
   return (
-    <>
+    <div className="grid gap-3" style={searching ? { order: 100000 - rank } : undefined}>
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
         className={cn(
-          'flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition-colors',
+          'flex w-full cursor-pointer items-start gap-3 rounded-xl border p-4 text-left shadow-sm transition-colors',
           open
             ? 'border-[#1C0770] bg-[#1C0770] text-white hover:border-[#1C0770] hover:bg-[#16065a] hover:text-white'
-            : 'border-slate-200 bg-white text-slate-800 hover:border-[#1C0770] hover:bg-slate-50 hover:text-slate-800',
+            : 'border-slate-300 bg-white text-slate-900 hover:border-[#1C0770] hover:bg-slate-50 hover:text-slate-900',
         )}
       >
         <ChevronRight
@@ -188,7 +209,7 @@ function SghaDisclosure({
         </span>
       </button>
       {open ? children : null}
-    </>
+    </div>
   );
 }
 
@@ -476,7 +497,7 @@ export function ContractFormDialog({
   const [showExtraGroundCharges, setShowExtraGroundCharges] = useState(false);
   const [showDelayCharges, setShowDelayCharges] = useState(false);
   const [showSplitTurnaround, setShowSplitTurnaround] = useState(false);
-  const [showVolumeRates, setShowVolumeRates] = useState(false);
+  const [sghaSearch, setSghaSearch] = useState('');
   const [adsEquipmentRules, setAdsEquipmentRules] = useState<BillingContractAdsEquipmentRule[]>(
     [],
   );
@@ -735,7 +756,6 @@ export function ContractFormDialog({
   );
 
   useEffect(() => {
-    if (validationErrors.bhsVolumeSchedules) setShowVolumeRates(true);
     const divertedError = DIVERTED_PERCENT_FIELDS.some((field) => validationErrors[field.key]);
     const termError =
       divertedError ||
@@ -854,7 +874,7 @@ export function ContractFormDialog({
   useEffect(() => {
     if (!visible) return;
     setError('');
-    setActiveTab(focusCondition ? 'sgha' : initialTab ?? 'general');
+    setActiveTab(focusCondition || initialTab === 'clauses' ? 'sgha' : initialTab ?? 'general');
     void loadCustomers();
     void loadAdvanceAircraftCatalog();
     if (record) {
@@ -918,7 +938,6 @@ export function ContractFormDialog({
       setSelectedAircraftTypes(nextSelectedAircraftTypes);
       setClauses(nextClauses);
       setFlightConcessions(nextFlightConcessions);
-      setShowVolumeRates(false);
       setShowDivertedConcessions(focusedPanel === 'diverted');
       setShowReturnToRampConcession(focusedPanel === 'returnToRamp');
       setShowOriginateTerminate(focusedPanel === 'originate');
@@ -1058,7 +1077,6 @@ export function ContractFormDialog({
       setSelectedAircraftTypes([]);
       setClauses(nextClauses);
       resetFlightConcessions();
-      setShowVolumeRates(false);
       setAdsEquipmentRules([]);
       setBhsVolumeSchedules([]);
       pdfTouchedRef.current = false;
@@ -1527,15 +1545,9 @@ export function ContractFormDialog({
     },
     {
       value: 'sgha',
-      label: 'SGHA',
-      hint: 'Concession rates',
+      label: 'SGHA Clauses and conditions',
+      hint: 'Percentages and clauses',
       short: 'S',
-    },
-    {
-      value: 'clauses',
-      label: 'ADS and Clauses',
-      hint: 'Contract clauses',
-      short: 'C',
     },
     {
       value: 'document',
@@ -1569,10 +1581,49 @@ export function ContractFormDialog({
     };
   }, [api, visible, record]);
 
+  const airlineCode = form.customerCode.trim().toUpperCase();
+  const airlineName = selectedCustomer?.name?.trim() ?? '';
+  const contractLabel = form.contractNumber.trim();
+  const airlineHeading = airlineName || airlineCode;
+  const airlineIdentity = airlineName && airlineCode
+    ? `${airlineName} (${airlineCode})`
+    : airlineHeading;
+
   const editorHeader = presentation === 'page' ? (
-    <header className="fixed inset-x-0 top-[3.3rem] z-30 flex h-10 items-center border-b border-slate-200 bg-white px-4">
+    <header className="z-20 flex h-14 shrink-0 items-center gap-3 border-b border-slate-300 bg-white px-4 shadow-sm">
+      <div
+        className="flex max-w-[18rem] min-w-0 shrink-0 items-center gap-2.5"
+        title={
+          isEdit
+            ? `Editing${airlineIdentity ? ` ${airlineIdentity}` : ''}${contractLabel ? ` · ${contractLabel}` : ''}`
+            : airlineIdentity
+              ? `New contract for ${airlineIdentity}`
+              : 'New contract'
+        }
+      >
+        {airlineCode ? (
+          <span
+            className="flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-[#1C0770] px-1.5 text-[11px] font-bold tracking-wide text-white"
+            aria-hidden
+          >
+            {airlineCode.slice(0, 3)}
+          </span>
+        ) : null}
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold leading-tight text-slate-900">
+            {airlineHeading || (isEdit ? 'Contract' : 'New contract')}
+          </p>
+          <p className="truncate text-xs leading-tight text-slate-500">
+            {isEdit
+              ? `Editing${contractLabel ? ` · ${contractLabel}` : ''}`
+              : airlineCode
+                ? 'New contract'
+                : 'Pick the airline on General'}
+          </p>
+        </div>
+      </div>
       <nav
-        className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-3"
+        className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-x-auto"
         aria-label="Contract sections"
       >
         {formTabs.map((tab) => (
@@ -1582,8 +1633,10 @@ export function ContractFormDialog({
             onClick={() => setActiveTab(tab.value)}
             title={tab.hint}
             className={cn(
-              'rounded-lg px-3 py-1.5 text-sm font-semibold transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--billing-accent)]/40',
-              activeTab === tab.value ? contractUi.railItemActive : contractUi.railItemIdle,
+              'shrink-0 rounded-lg border px-3 py-1.5 text-sm font-semibold transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C0770]/30',
+              activeTab === tab.value
+                ? 'border-[#1C0770] bg-[#1C0770] text-white shadow-sm'
+                : 'border-slate-300 bg-white text-slate-800 hover:border-[#1C0770] hover:text-[#1C0770]',
             )}
             aria-current={activeTab === tab.value ? 'page' : undefined}
           >
@@ -1594,7 +1647,7 @@ export function ContractFormDialog({
       <button
         type="button"
         onClick={() => handleOpenChange(false)}
-        className={cn(contractUi.btnSecondary, 'ml-auto')}
+        className={cn(contractUi.btnSecondary, 'shrink-0')}
       >
         Back to contracts
       </button>
@@ -1603,7 +1656,11 @@ export function ContractFormDialog({
     <DialogHeader className={contractUi.dialogHeader}>
       <div className="flex flex-wrap items-center gap-2">
         <DialogTitle className="text-white">
-          {isEdit ? 'Edit contract' : 'New contract'}
+          {isEdit
+            ? airlineHeading
+              ? `Edit ${airlineHeading}`
+              : 'Edit contract'
+            : 'New contract'}
         </DialogTitle>
         {isDirty ? (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F1FF5E]/50 bg-[#F1FF5E]/25 px-2 py-0.5 text-[11px] font-bold text-[#F1FF5E]">
@@ -1618,7 +1675,9 @@ export function ContractFormDialog({
         ) : null}
       </div>
       <DialogDescription className="text-[#F1FF5E]">
-        Station-scoped handling agreement. Move through sections, then save.
+        {isEdit && airlineIdentity
+          ? `Editing the contract for ${airlineIdentity}.`
+          : 'Station-scoped handling agreement. Move through sections, then save.'}
       </DialogDescription>
     </DialogHeader>
   );
@@ -1629,7 +1688,7 @@ export function ContractFormDialog({
 
         <form
           onSubmit={(e) => void submit(e)}
-          className={presentation === 'page' ? 'flex min-h-0 flex-1 flex-col pt-10' : 'flex min-h-0 flex-1 flex-col'}
+          className={presentation === 'page' ? 'flex min-h-0 flex-1 flex-col' : 'flex min-h-0 flex-1 flex-col'}
         >
           <div className={presentation === 'page'
             ? 'flex min-h-0 w-full flex-1 flex-col'
@@ -1700,7 +1759,7 @@ export function ContractFormDialog({
               )}
 
               <div className={presentation === 'page'
-                ? 'min-w-0 w-full flex-1 bg-white px-6 py-4'
+                ? 'min-h-0 min-w-0 w-full flex-1 overflow-y-auto overflow-x-hidden bg-[#f4f6fb] px-4 py-4 sm:px-6'
                 : 'relative z-10 min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-white pr-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'}>
                 {!isEdit && loadingCustomers ? (
                   <p className="mb-4 text-sm text-[color:var(--billing-text-muted)]">Loading customers…</p>
@@ -1709,7 +1768,7 @@ export function ContractFormDialog({
                   <ContractAlert tone="warning">Add a customer first (Priority 2).</ContractAlert>
                 ) : null}
 
-              <TabsContent value="general" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
+              <TabsContent value="general" className="mt-0 bg-transparent focus-visible:outline-none data-[state=inactive]:hidden">
                 <ContractSection
                   title="Identity & validity"
                   description="Contract name, airline, flight category, and price window. Flights in the price window use this contract and its ADS lines."
@@ -2539,10 +2598,12 @@ export function ContractFormDialog({
                 </ContractSection>
               </TabsContent>
 
-              <TabsContent value="aircraft" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
+              <TabsContent value="aircraft" className="mt-0 flex h-full min-h-0 flex-col bg-transparent focus-visible:outline-none data-[state=inactive]:hidden">
                 <ContractSection
                   title="Aircraft coverage"
-                  description="Pick types this agreement prices. The same list is applied to every ADS equipment rule on ADS and Clauses."
+                  description="Pick types this agreement prices. The same list is applied to the ADS equipment rules on Rate cards."
+                  className="flex min-h-0 flex-1 flex-col"
+                  bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden"
                 >
                   <ContractAircraftTypePicker
                     options={availableAircraftTypes}
@@ -2556,52 +2617,71 @@ export function ContractFormDialog({
                     customerCode={form.customerCode}
                     validFrom={form.priceValidFrom}
                     validTo={form.priceValidTo}
-                    panelHeightClassName={
-                      presentation === 'page'
-                        ? 'lg:h-[calc(100dvh-19.5rem)] lg:min-h-[18rem]'
-                        : 'lg:h-[26rem]'
-                    }
+                    panelHeightClassName="h-full min-h-0"
                   />
                 </ContractSection>
               </TabsContent>
 
-              <TabsContent value="sgha" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
+              <TabsContent value="sgha" className="mt-0 bg-transparent focus-visible:outline-none data-[state=inactive]:hidden">
                 <ContractSection
-                  title="SGHA Terms"
-                  description="Open a term to enter its values. Closing it keeps what is already entered."
+                  title="Percentages"
+                  description="Open a term to enter its values. Closing it keeps what is already entered. Clauses are below."
                   actions={
                     <button
                       type="button"
                       onClick={resetFlightConcessions}
-                      title="Clears every percentage, delay step and cancellation window. Volume rates are not changed."
+                      title="Clears every percentage, delay step and cancellation window."
                       className="rounded-lg border border-white/40 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F1FF5E]/60"
                     >
                       Reset percentages
                     </button>
                   }
                   bodyClassName={cn(
-                    contractUi.scrollHidden,
-                    presentation === 'page'
-                      ? 'max-h-[calc(100dvh-17rem)] min-h-[14rem]'
-                      : 'max-h-[30rem]',
+                    presentation === 'page' ? 'bg-white' : cn(contractUi.scrollHidden, 'max-h-[30rem]'),
                   )}
                 >
-                  <div className="grid gap-3">
-                    <SghaDisclosure
-                      open={showVolumeRates}
-                      onToggle={() => setShowVolumeRates((open) => !open)}
-                      title="Comprehensive rates based on volume"
-                      description="Optional. Use this when the BHS package rate changes with how many flights the airline operates in the month. Leave it empty to keep the saved price-card rate."
-                    >
-                      <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-                        <ContractBhsVolumeEditor
-                          schedules={bhsVolumeSchedules}
-                          onChange={setBhsVolumeSchedules}
-                          error={validationErrors.bhsVolumeSchedules || undefined}
-                        />
-                      </div>
-                    </SghaDisclosure>
-
+                  <label className="relative block">
+                    <span className="sr-only">Search terms and clauses</span>
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                      aria-hidden
+                    />
+                    <input
+                      type="search"
+                      value={sghaSearch}
+                      onChange={(event) => setSghaSearch(event.target.value)}
+                      placeholder="Search terms and clauses"
+                      className="h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-900 shadow-sm outline-none placeholder:text-slate-400 hover:border-[#1C0770] focus:border-[#1C0770] focus:ring-2 focus:ring-[#1C0770]/20"
+                    />
+                  </label>
+                  {sghaSearch.trim() &&
+                  ![
+                    ['Diverted flight percentages', 'Domestic, international, BME, cargo, and split-sector rates.'],
+                    ['Return to ramp percentage', 'A return-to-ramp flight is charged this percent of the BHS package rate.'],
+                    ['Originate / terminate percentage', 'Flights with only an ATA time (originate) or only an ATD time (terminate) are charged this percent of the BHS package rate.'],
+                    ['Cancellation within hours', 'Percentage charged when cancelled inside the window. Can also have more than one window.'],
+                    ['Technical handling charges', 'Percentage applied on technical handling.'],
+                    ['Standby charges', 'Percentage applied on standby.'],
+                    ['Conditional ROE', 'When the agreement states an exchange rate other than the billing-month rate, use it for the service types selected here.'],
+                    ['Ferry in / ferry out', 'Replacement percent of the BHS package. Ferry in load out and load in ferry out can differ.'],
+                    ['Remain overnight additional', 'Added on top of the handling rate.'],
+                    ['Late arrival additional', 'Added when the flight arrives more than 75 minutes after STA.'],
+                    ['Extra ground time additional', 'Added when a domestic-to-domestic or international-to-international flight is on the ground more than 75 minutes.'],
+                    ['Delay additional', 'Added on top of the handling rate when the flight arrives or departs more than six hours past its schedule. Can also be charged in steps.'],
+                    ['Split turnaround percentages', 'International arrival and domestic departure is this percent over the domestic comprehensive rate.'],
+                  ].some(([title, description]) => sghaTermRank(title, description, sghaSearch) >= 0) &&
+                  !clauses.some(
+                    (clause) =>
+                      !isSghaTabClauseType(clause.clauseType) &&
+                      clauseMatchesSghaSearch(clause, sghaSearch),
+                  ) ? (
+                    <p className="text-sm text-slate-500">No term or clause matches “{sghaSearch.trim()}”.</p>
+                  ) : null}
+                  {validationErrors.bhsVolumeSchedules ? (
+                    <ContractAlert tone="danger">{validationErrors.bhsVolumeSchedules}</ContractAlert>
+                  ) : null}
+                  <SghaSearchContext.Provider value={sghaSearch}>
+                  <div className="flex flex-col gap-3">
                     <SghaDisclosure
                       open={showDivertedConcessions}
                       onToggle={() => setShowDivertedConcessions((open) => !open)}
@@ -3201,12 +3281,15 @@ export function ContractFormDialog({
                   </div>
                     </SghaDisclosure>
                   </div>
+                  </SghaSearchContext.Provider>
                 </ContractSection>
-              </TabsContent>
-
-              <TabsContent value="clauses" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
-                <div className="grid min-w-0 gap-4">
-                  <p className="text-sm text-slate-600">
+                <ContractSection
+                  title="Clauses"
+                  description="Each row is a contract condition. The search above includes these rows."
+                  className="mt-4"
+                  bodyClassName="bg-white"
+                >
+                  <p className="mb-3 text-sm text-slate-600">
                     Equipment prices and free quantities are edited on{' '}
                     <Link
                       href={`/billing/rate-cards?handling=ADS${
@@ -3220,28 +3303,16 @@ export function ContractFormDialog({
                     </Link>
                     .
                   </p>
-                  <ContractSection
-                    title="Contract clauses"
-                    description="Each row is the term itself. Open it to edit the percent, amount, or dates."
-                    dense
-                    bodyClassName={cn(
-                      contractUi.scrollHidden,
-                      presentation === 'page'
-                        ? 'max-h-[calc(100dvh-14rem)] min-h-[20rem]'
-                        : 'max-h-[36rem]',
-                    )}
-                  >
-                    <ContractClausesEditor
-                      clauses={clauses}
-                      onChange={setClauses}
-                      disabled={saving}
-                      onOpenSghaTab={() => setActiveTab('sgha')}
-                    />
-                  </ContractSection>
-                </div>
+                  <ContractClausesEditor
+                    clauses={clauses}
+                    onChange={setClauses}
+                    disabled={saving}
+                    query={sghaSearch}
+                  />
+                </ContractSection>
               </TabsContent>
 
-              <TabsContent value="document" className="mt-0 bg-white focus-visible:outline-none data-[state=inactive]:hidden">
+              <TabsContent value="document" className="mt-0 bg-transparent focus-visible:outline-none data-[state=inactive]:hidden">
                 <ContractSection
                   title="Contract document"
                   description="Upload the signed PDF. Preview and download stay with this agreement."
@@ -3262,7 +3333,7 @@ export function ContractFormDialog({
 
           <div className={contractUi.dialogFooter}>
             {error ? <ContractAlert tone="danger">{error}</ContractAlert> : null}
-            <p className="text-xs text-[color:var(--billing-text-muted)]">
+            <p className="min-w-0 text-sm font-medium text-slate-700">
               {hasValidationErrors
                 ? 'Fix highlighted fields before saving.'
                 : isDirty
@@ -3292,7 +3363,7 @@ export function ContractFormDialog({
 
   if (presentation === 'page') {
     return (
-      <div className="-mx-3 -mt-3 flex min-h-[calc(100dvh-3.3rem)] w-[calc(100%+1.5rem)] flex-col bg-white sm:-mx-6 sm:-mt-6 sm:w-[calc(100%+3rem)]">
+      <div className="-mx-3 -mt-3 flex h-[calc(100dvh-4.05rem)] max-h-[calc(100dvh-4.05rem)] w-[calc(100%+1.5rem)] flex-col overflow-hidden bg-[#f4f6fb] sm:-mx-6 sm:-mt-6 sm:w-[calc(100%+3rem)]">
         {editor}
       </div>
     );

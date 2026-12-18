@@ -15,16 +15,14 @@ export function ContractEditorPage({ api, contractId }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isNew = contractId === 'new';
-  // `?tab=clauses` opens the editor on ADS and Clauses.
+  // Older links used `?tab=clauses`. Those clauses now sit on the SGHA tab.
   const tabParam = searchParams.get('tab');
   const initialTab =
-    tabParam === 'general' ||
-    tabParam === 'aircraft' ||
-    tabParam === 'sgha' ||
-    tabParam === 'clauses' ||
-    tabParam === 'document'
-      ? tabParam
-      : null;
+    tabParam === 'clauses' || tabParam === 'sgha'
+      ? 'sgha'
+      : tabParam === 'general' || tabParam === 'aircraft' || tabParam === 'document'
+        ? tabParam
+        : null;
   const [record, setRecord] = useState<BillingContract | null>(null);
   const [loading, setLoading] = useState(!isNew);
   const [missing, setMissing] = useState(false);

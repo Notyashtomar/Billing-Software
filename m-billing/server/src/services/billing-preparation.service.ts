@@ -1254,13 +1254,13 @@ export class BillingPreparationService {
       return { refreshed: 0, failed: 0, total: 0, keptRates: 0 };
     }
 
+    // Invoice refresh must reprice every flight on the draft. Owner visibility
+    // would skip rows sent by someone else and leave the old rate in place.
     const docs = await this.preparationModel
-      .find(
-        withPreparationVisibility({
-          _id: { $in: objectIds },
-          ...StationScope.filter({}, ctx),
-        }),
-      )
+      .find({
+        _id: { $in: objectIds },
+        ...StationScope.filter({}, ctx),
+      })
       .exec();
     if (docs.length === 0) {
       return { refreshed: 0, failed: 0, total: 0, keptRates: 0 };
@@ -3337,6 +3337,10 @@ export class BillingPreparationService {
       aircraftType: enriched.rateMatch.aircraftType,
       uom: enriched.rateMatch.uom,
       ...(enriched.rateMatch.rateOrigin ? { rateOrigin: enriched.rateMatch.rateOrigin } : {}),
+      ...(Array.isArray(enriched.rateMatch.conditionalRates) &&
+      enriched.rateMatch.conditionalRates.length > 0
+        ? { conditionalRates: enriched.rateMatch.conditionalRates }
+        : {}),
     };
     doc.markModified('contractMatch');
     doc.markModified('rateMatch');

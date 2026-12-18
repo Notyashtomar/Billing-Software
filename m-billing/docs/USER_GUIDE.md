@@ -4,7 +4,7 @@ How to do each billing job on screen. Written for the billing team, not for deve
 
 This guide is kept current. Every change to a billing page updates the section for that page and adds a line to the [change log](#change-log) at the bottom.
 
-Last updated: 11 December 2026
+Last updated: 18 December 2026
 
 ## Contents
 
@@ -17,12 +17,15 @@ Last updated: 11 December 2026
 - [ADS unbilled usage](#ads-unbilled-usage)
 - [Other charges](#other-charges)
 - [Payments](#payments)
+- [Equipment master](#equipment-master)
 - [Preparation: refreshing flights](#preparation-refreshing-flights)
 - [What the system cannot do yet](#what-the-system-cannot-do-yet)
+- [One path, fewer pages](#one-path-fewer-pages)
 - [Change log](#change-log)
 
 ## Before you start
 
+- Do the contract first, then the prices, then the bill. The steps are the same for every airline and every service. One person follows that path. BHS, ADS, RAF, and other charges do not each need their own way of working.
 - Every page is on the menu at every station, for each user who has been given that page. What a page shows belongs to the station at the top left. Check it before you change anything: a contract, price, charge, or payment saved at DEL does not exist at MAA.
 - A price or contract change does not rewrite flights that are already in Preparation or on an invoice. Click **Refresh** in Preparation, or regenerate the invoice, to pick up the change.
 - A new contract term does nothing until you enter it. A contract you have not edited bills exactly as before.
@@ -53,7 +56,7 @@ An airline has one contract per station for the same kind of flight. A passenger
 
 **Where:** Master → Contracts → edit a contract, or New contract
 
-There are five tabs: **General**, **Aircraft**, **SGHA**, **ADS and Clauses**, and **Document**. Nothing is saved until you click **Save changes** (or **Create contract** for a new one).
+There are four tabs: **General**, **Aircraft**, **SGHA Clauses and conditions**, and **Document**. The airline name stays at the top left on every tab, with the airline code beside it and the contract number under the name. Nothing is saved until you click **Save changes** (or **Create contract** for a new one).
 
 ### General
 
@@ -72,13 +75,12 @@ Turning on fortnight billing or the AERA ceiling option opens more fields, and t
 - **Right side, selected:** the aircraft on this contract. Remove a type from its row.
 - A type appears on one side only. Once added it leaves the left list.
 
-### SGHA
+### SGHA Clauses and conditions
 
-The tab holds one section, **SGHA Terms**, with every percentage. Click a term to open it, type the value, and click it again to close. Closing keeps the value.
+The tab has the percentages first and the clauses underneath. Type in **Search terms and clauses**. A percentage that matches moves to the top. A clause that matches stays in the clause list and the others hide. Click a term to open it, type the value, and click it again to close. Closing keeps the value.
 
 | Term | What the percent does |
 | --- | --- |
-| Comprehensive rates based on volume | Changes the turnaround price by how many flights the airline operates in the month |
 | Diverted flight percentages | A diverted flight is charged this percent of the turnaround price |
 | Return to ramp percentage | Charged this percent of the turnaround price. Has a second box, **With change of load**. |
 | Originate / terminate percentage | Arrival-only or departure-only flights are charged this percent |
@@ -93,7 +95,7 @@ The tab holds one section, **SGHA Terms**, with every percentage. Click a term t
 | Delay additional | Added when the flight arrives or departs more than six hours past schedule. Can be charged in steps. |
 | Split turnaround percentages | International arrival with domestic departure, and the reverse |
 
-**Reset percentages** clears every percentage, delay step, and cancellation window. It does not clear the volume rates.
+**Reset percentages** clears every percentage, delay step, and cancellation window.
 
 #### Delay charged in steps
 
@@ -133,12 +135,10 @@ Technical handling charges and Return to ramp each have a second box, **With cha
 - Remarks are not read. Only the type of handling decides.
 - The first percent must also be entered. Leave the second box empty to charge one percent in every case.
 
-### ADS and Clauses
+Clauses are at the bottom of **SGHA Clauses and conditions**. Each row is the term itself, such as Handling rates or an annual increase, then what it applies to. Click a line to edit it. **Add clause** opens a new one. Ferry flight, Technical landing, Return to ramp, and Stand-by equipment are not listed again. Their percentages are in the list above.
 
 Equipment prices, free quantities, **Bill BME equipment on ADS**, and **Charge equipment not in this table at the station tariff** are edited on [Rate cards](#rate-cards) → **ADS**.
 
-- **Contract clauses** shows each term by its subject, such as Handling rates or Return to ramp, then what it applies to. Rows are not numbered. Click a line to edit it. **Add clause** opens a new one.
-- Ferry flight, Technical landing, Return to ramp, and Stand-by equipment are not listed as clauses. Their percentages are entered on the SGHA tab.
 - A clause of type **Annual rate increase (CPI)** with a percent and a start date raises BHS handling rates by that percent from that date, then once a year until the end date. Equipment rates are not raised. A price row that starts on or after that date already includes the increase then in force.
 
 #### Special condition on an equipment rule
@@ -232,6 +232,20 @@ A BHS price row has a flight operation: **Scheduled** or **Additional**.
 - The Additional price is used for flights whose type of handling on the flight report is "Additional".
 - An airline with no Additional row is charged the Scheduled price for those flights.
 - A charter that is not on the flight report at all is billed from Preparation → Custom.
+
+### Conditional rates on one card
+
+Edit a BHS rate card and turn on **Add conditional rates** when the price depends on terminal and how many flights the airline has operated.
+
+1. Choose **One aircraft**, **Several aircraft**, or **Aircraft on the contract**.
+2. For each band, choose the terminal (T1, T2, or Any), Domestic or International, the flight-count range, and the price.
+3. Leave **Flights to** blank when the price applies from that count upward.
+4. Click **Add condition** for another band. Domestic T1, flights 501 to 600, price 24834 is one condition.
+5. Save. While this switch is on, the single price box is hidden and only these bands are charged.
+
+On the invoice, one band is one line for that aircraft and flight category. Flights within 75 minutes of ground time stay on that line. Flights beyond 75 minutes are the next line, at the band price plus the extra ground-time percent. The last band ends at the last flight of the month, for example 601 to 835. A domestic flight at another terminal uses these bands when the card has domestic prices for only one terminal.
+
+Leave the switch off for a card that has one price. Cards saved before this switch are unchanged.
 
 ### Adhoc rates for the station
 
@@ -372,6 +386,18 @@ Shows every issued invoice with what was received, what is still owed, and inter
 - Interest is shown for information. It is not added to any invoice. To charge it, raise a custom bill from Preparation → Custom.
 - Recording a payment never changes the invoice itself.
 
+## Equipment master
+
+**Where:** Equipment Master
+
+The list of equipment, services, and manpower. It is the same at every station.
+
+- **Code** is the short name for that row, such as ACU or GPU. Leave Code blank, enter the name, and leave the field: the code is filled in from the name.
+- Each equipment, service, and manpower has its own code. A code that is already used is refused, and the row is not saved.
+- **Description** is the name shown on bills and agreements.
+- **Type** is Equipment Used, Service Wise, or Manpower.
+- Open a row to edit its units of measure. Fields save when you leave them.
+
 ## Preparation: refreshing flights
 
 **Where:** Workflow → Preparation
@@ -388,12 +414,42 @@ Shows every issued invoice with what was received, what is still owed, and inter
 | Change of load read from passenger or cargo figures | Not built. It is read from the type of handling on the flight report only. |
 | Charter flights that are not on the flight report | No own screen. Bill them from Preparation → Custom. |
 
+## One path, fewer pages
+
+This is a suggestion for how the screens should grow. It is not a button.
+
+One person should be able to bill any airline, for any service, by the same steps. A new agreement term should not mean a new page.
+
+1. **Contract first.** General, Aircraft, then SGHA Clauses and conditions. That is who is billed, which aircraft, the percentages, and the clauses.
+2. **Prices next.** Rate cards for BHS, ADS, and RAF. Price revision when an airline's handling prices change from a date. Equipment Master holds the names and codes. It is one list for equipment, service, and manpower.
+3. **Then bill.** Preparation, Refresh, invoice drafts, invoices. Payments when the money comes in. BHS, ADS, RAF, and other charges all finish on this same path.
+
+| The new term is | Put it here. Do not add a page. |
+| --- | --- |
+| A percentage on a flight | A row on SGHA Clauses and conditions. Search finds it with the others. |
+| Wording, a CPI increase, or a condition that is not a percentage | A clause at the bottom of that same tab. |
+| A price for equipment, a service, or manpower | A row on Rate cards → ADS. The name comes from Equipment Master. |
+| A handling price for an aircraft | A row on Rate cards → BHS. Additional flights use the same card, with flight operation Additional. |
+| A station adhoc rate, or a RAF price | Rate cards → RAF. |
+| A monthly amount, or a cost you paid for the airline | Other charges. It still becomes an invoice draft. |
+
+Clauses used to have their own tab. They now sit under the percentages, and the same search finds both. A future term should join that list, a clause, or a rate card in the same way, so the menu does not grow and the steps do not change from one airline to the next.
+
 ## Change log
 
 Newest first. One line per change that a user would notice.
 
 | Date | Page | Change |
 | --- | --- | --- |
+| 18 Dec 2026 | Contract editor | The airline name, code, and contract number stay at the top left on every tab. |
+| 18 Dec 2026 | User guide | Contract features stay first. A closing note says where a new term should go so the menu does not grow. |
+| 18 Dec 2026 | Contract editor | ADS and Clauses is no longer its own tab. Clauses sit at the bottom of SGHA Clauses and conditions, and the search covers them. |
+| 18 Dec 2026 | Contract editor | Tabs, sections, and rows have a clearer edge. The section list scrolls on its own, and the save bar stays at the bottom. |
+| 18 Dec 2026 | Contract editor, SGHA | Comprehensive rates based on volume is no longer on this tab. Search moves a matching term to the top as you type. |
+| 17 Dec 2026 | Equipment Master | Every equipment, service, and manpower has its own short code, taken from the name. A blank code is filled in on save. A code already in use is refused. |
+| 17 Dec 2026 | Invoice detail | Regenerate invoice rebuilds the draft even when a flight keeps its saved rate. The lines on the page update from that rebuild. |
+| 17 Dec 2026 | Invoices, BHS | An airline with conditional rates gets one invoice line per band and ground-time side. The same aircraft and category is not split into extra prices. |
+| 17 Dec 2026 | Rate cards, BHS | Conditional rates hide the single price. Apply the bands to one aircraft, several aircraft, or the aircraft on the contract. |
 | 11 Dec 2026 | ADS usage | The flight-type tiles and colour chips are gone. Equipment in use, chargeable counts, the agreement price, and whether the name is on the ADS rules are on one list. Finding an equipment no longer lags. |
 | 11 Dec 2026 | Rate cards, ADS | Handling types, the agreement, and the equipment buttons share one line. The table starts under that line. |
 | 11 Dec 2026 | Rate cards, ADS | The equipment table fills the screen. Scroll for Bill BME, the station tariff switch, and Save changes. |

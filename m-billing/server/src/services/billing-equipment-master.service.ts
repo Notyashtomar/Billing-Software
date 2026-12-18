@@ -11,6 +11,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, type AnyBulkWriteOperation } from 'mongoose';
 import * as XLSX from 'xlsx';
 import {
+  EquipmentCodeConflict,
+  normalizeEquipmentCode,
+  resolveEquipmentMasterCode,
+} from '../equipment-master/equipment-master-code';
+import {
   cleanEquipmentMasterUoms,
   equipmentMasterRowsFromSheet,
   isEquipmentMasterReplaceColumn,
@@ -39,7 +44,7 @@ export const EQUIPMENT_MASTER_STATION = 'GLOBAL';
 /** Codes whose catalog description is the full equipment name. */
 const CANONICAL_EQUIPMENT_DESCRIPTIONS: Record<string, string> = {
   BFL: 'Baggage Freight Loader',
-  EBT: 'Electrical Baggage Loader',
+  EBL: 'Electrical Baggage Loader',
   GPU: 'Ground Power Unit',
   LDL: 'Lower Deck Loader',
 };
@@ -107,45 +112,67 @@ export class BillingEquipmentMasterService implements OnModuleInit {
   async importRows(rows: EquipmentMasterWrite[]) {
     let created = 0;
     let updated = 0;
+    const taken = await this.codesInUse();
     for (const body of rows) {
-      const row = this.normalizeWrite(body);
-      if (!row.itemNo && !row.description) continue;
-      const existing = row.itemNo
-        ? await this.model.findOne({
-            stationCode: EQUIPMENT_MASTER_STATION,
-            itemNo: new RegExp(`^${row.itemNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
-          })
-        : null;
+      const description = cell(body.description);
+      const unitType = cell(body.unitType);
+      const uoms = cleanEquipmentMasterUoms(body.uoms);
+      const typed = normalizeEquipmentCode(body.itemNo);
+      if (!typed && !description) continue;
+
+      const existing = typed ? await this.findByCode(typed) : null;
       if (existing) {
-        if (row.description) existing.description = row.description;
-        if (row.unitType) existing.unitType = row.unitType;
-        if (row.uoms.length > 0) {
-          existing.uoms = row.uoms;
+        if (description) existing.description = description;
+        if (unitType) existing.unitType = unitType;
+        if (uoms.length > 0) {
+          existing.uoms = uoms;
           existing.markModified('uoms');
         }
-        await existing.save();
+        existing.itemNo = typed;
+        await this.saveCode(existing, typed);
         updated += 1;
-      } else {
-        await this.create(row);
-        created += 1;
+        continue;
       }
+
+      const itemNo = typed || resolveEquipmentMasterCode({ itemNo: '', description }, taken);
+      if (!itemNo) continue;
+      if (taken.has(itemNo)) throw this.codeConflict(itemNo);
+      taken.add(itemNo);
+      try {
+        await this.model.create({
+          stationCode: EQUIPMENT_MASTER_STATION,
+          sortIndex: await this.nextSortIndex(),
+          itemNo,
+          description,
+          unitType,
+          uoms,
+        });
+      } catch (error) {
+        const duplicate =
+          error && typeof error === 'object' && 'code' in error && Number((error as { code: number }).code) === 11000;
+        if (duplicate) throw this.codeConflict(itemNo);
+        throw error;
+      }
+      created += 1;
     }
     return { data: { created, updated } };
   }
 
   async create(body: EquipmentMasterWrite) {
-    const row = this.normalizeWrite(body);
-    const earliest = await this.model
-      .findOne({ stationCode: EQUIPMENT_MASTER_STATION })
-      .sort({ sortIndex: 1 })
-      .select({ sortIndex: 1 })
-      .lean();
-    const created = await this.model.create({
-      stationCode: EQUIPMENT_MASTER_STATION,
-      sortIndex: Number(earliest?.sortIndex ?? 0) - 1,
-      ...row,
-    });
-    return { data: created.toObject() };
+    const row = await this.rowFromWrite(body);
+    try {
+      const created = await this.model.create({
+        stationCode: EQUIPMENT_MASTER_STATION,
+        sortIndex: await this.nextSortIndex(),
+        ...row,
+      });
+      return { data: created.toObject() };
+    } catch (error) {
+      const duplicate =
+        error && typeof error === 'object' && 'code' in error && Number((error as { code: number }).code) === 11000;
+      if (duplicate) throw this.codeConflict(row.itemNo || 'that code');
+      throw error;
+    }
   }
 
   async update(id: string, body: EquipmentMasterWrite) {
@@ -153,13 +180,13 @@ export class BillingEquipmentMasterService implements OnModuleInit {
     if (!doc || doc.stationCode !== EQUIPMENT_MASTER_STATION) {
       throw new NotFoundException('Equipment not found');
     }
-    const row = this.normalizeWrite(body);
+    const row = await this.rowFromWrite(body, id);
     doc.itemNo = row.itemNo;
     doc.description = row.description;
     doc.unitType = row.unitType;
     doc.uoms = row.uoms;
     doc.markModified('uoms');
-    await doc.save();
+    await this.saveCode(doc, row.itemNo);
     return { data: doc.toObject() };
   }
 
@@ -336,13 +363,72 @@ export class BillingEquipmentMasterService implements OnModuleInit {
     };
   }
 
-  private normalizeWrite(body: EquipmentMasterWrite) {
+  private async rowFromWrite(body: EquipmentMasterWrite, exceptId?: string) {
+    const taken = await this.codesInUse(exceptId);
+    let itemNo = '';
+    try {
+      itemNo = resolveEquipmentMasterCode(body, taken);
+    } catch (error) {
+      if (error instanceof EquipmentCodeConflict) throw this.codeConflict(error.code);
+      throw error;
+    }
     return {
-      itemNo: cell(body.itemNo),
+      itemNo,
       description: cell(body.description),
       unitType: cell(body.unitType),
       uoms: cleanEquipmentMasterUoms(body.uoms),
     };
+  }
+
+  private async codesInUse(exceptId?: string): Promise<Set<string>> {
+    const docs = await this.model
+      .find({ stationCode: EQUIPMENT_MASTER_STATION })
+      .select({ itemNo: 1 })
+      .lean();
+    const taken = new Set<string>();
+    for (const doc of docs) {
+      if (exceptId && String(doc._id) === String(exceptId)) continue;
+      const code = normalizeEquipmentCode(doc.itemNo);
+      if (code) taken.add(code);
+    }
+    return taken;
+  }
+
+  private findByCode(code: string) {
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return this.model.findOne({
+      stationCode: EQUIPMENT_MASTER_STATION,
+      itemNo: new RegExp(`^${escaped}$`, 'i'),
+    });
+  }
+
+  private async nextSortIndex(): Promise<number> {
+    const earliest = await this.model
+      .findOne({ stationCode: EQUIPMENT_MASTER_STATION })
+      .sort({ sortIndex: 1 })
+      .select({ sortIndex: 1 })
+      .lean();
+    return Number(earliest?.sortIndex ?? 0) - 1;
+  }
+
+  private codeConflict(code: string): BadRequestException {
+    return new BadRequestException(
+      `Code ${code} is already used. Each equipment, service, and manpower needs its own code.`,
+    );
+  }
+
+  private async saveCode(
+    doc: { save: () => Promise<unknown> },
+    code: string,
+  ): Promise<void> {
+    try {
+      await doc.save();
+    } catch (error) {
+      const duplicate =
+        error && typeof error === 'object' && 'code' in error && Number((error as { code: number }).code) === 11000;
+      if (duplicate) throw this.codeConflict(code || 'that code');
+      throw error;
+    }
   }
 
   private async applyCanonicalDescriptions() {

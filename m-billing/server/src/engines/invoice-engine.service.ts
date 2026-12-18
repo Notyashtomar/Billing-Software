@@ -108,6 +108,10 @@ import {
   type BhsVolumeSchedule,
   type SplitComprehensivePrice,
 } from '../utils/bhs-volume-schedule.util';
+import {
+  resolveConditionalRateHits,
+  type ConditionalRateHit,
+} from '../utils/price-card-conditional-rates.util';
 
 export interface ComposedInvoiceLine {
   lineNo: number;
@@ -162,6 +166,10 @@ type AggregateBucket = {
   sourceType: string;
   records: BillingPreparationRecordDocument[];
   volumeHit?: BhsVolumePriceHit;
+  /** Set when the rate card's conditional bands own both the price and the line. */
+  conditionalBand?: ConditionalRateHit;
+  /** Contract adds a percent past 75 minutes, so the line says within or beyond. */
+  labelGroundWindow?: boolean;
   splitPrice?: SplitComprehensivePrice;
   /** +% applied because actual ground time is beyond 75 minutes. */
   groundSurchargeApplied?: boolean;
@@ -2006,6 +2014,30 @@ function aggregateBuckets(
           volume.schedules,
         )
       : null;
+  const conditionalPopulation = volume?.population?.length ? volume.population : records;
+  const conditionalHits = resolveConditionalRateHits(
+    conditionalPopulation.map((rec, index) => ({
+      id: bhsVolumeFlightId(rec, index),
+      sourceType: rec.sourceType,
+      billingPeriodStart: rec.billingPeriodStart,
+      operationalSnapshot: (rec.operationalSnapshot ?? null) as Record<string, unknown> | null,
+      sourceRef: (rec.sourceRef ?? null) as Record<string, unknown> | null,
+      validationResults: (rec.validationResults ?? null) as Array<{
+        rule?: string;
+        passed?: boolean;
+      }> | null,
+      rateMatch: (rec.rateMatch ?? null) as {
+        serviceCode?: string;
+        conditionalRates?: Array<{
+          terminal: '' | 'T1' | 'T2';
+          category: 'Dom' | 'Int';
+          fromCount: number;
+          toCount: number | null;
+          price: number;
+        }>;
+      } | null,
+    })),
+  );
   const scopeCounts = new Map<string, number>();
   if (volumeHits) {
     for (const hit of volumeHits.values()) {
@@ -2059,9 +2091,15 @@ function aggregateBuckets(
       (incrementalIds.has(recordId) &&
         rateMatch?.incrementalFlightsActive === true &&
         incrementalPrice > 0);
-    const volumeHit = volumeHits?.get(bhsVolumeFlightId(rec, index));
+    const flightId = bhsVolumeFlightId(rec, index);
+    const volumeHit = volumeHits?.get(flightId);
+    const conditionalHit = conditionalHits.get(flightId);
+    const hasConditional =
+      Array.isArray((rateMatch as { conditionalRates?: unknown[] } | null)?.conditionalRates) &&
+      (((rateMatch as { conditionalRates?: unknown[] } | null)?.conditionalRates?.length ?? 0) > 0);
     const snap = (rec.operationalSnapshot ?? {}) as Record<string, unknown>;
     const additionalPackage =
+      !hasConditional &&
       rec.sourceType === 'scheduled_flight' &&
       isAdditionalBhsFlight(snap) &&
       savedUnitPrice > 0;
@@ -2091,7 +2129,8 @@ function aggregateBuckets(
       ? incrementalPrice
       : additionalPackage
         ? savedUnitPrice
-        : splitPrice?.unitPrice ?? volumeHit?.unitPrice ?? savedUnitPrice;
+        : splitPrice?.unitPrice ??
+          (hasConditional ? (conditionalHit?.price ?? 0) : (volumeHit?.unitPrice ?? savedUnitPrice));
     const aircraftType = aircraftTypeFromRecord(rec);
     const sourceRef = {
       ...(rec.sourceRef as Record<string, unknown>),
@@ -2141,11 +2180,23 @@ function aggregateBuckets(
       cancellationChargeablePercent == null
         ? withAdditional
         : round2((withAdditional * cancellationChargeablePercent) / 100);
-    const volumeKey = splitPrice
-      ? `split:${splitPrice.kind}|${splitPrice.baseScope}|${splitPrice.monthIndex}`
-      : volumeHit
-        ? `${volumeHit.flightScope}|${volumeHit.fromCount}|${volumeHit.toCount ?? 'open'}`
-        : 'card';
+    const lineVolumeHit = conditionalHit
+      ? {
+          unitPrice: conditionalHit.price,
+          flightScope: conditionalHit.scope,
+          monthIndex: conditionalHit.fromCount,
+          fromCount: conditionalHit.fromCount,
+          toCount: conditionalHit.toCount,
+          savedUnitPrice: Number.isFinite(savedUnitPrice) ? savedUnitPrice : 0,
+        }
+      : volumeHit;
+    const volumeKey = conditionalHit
+      ? `cond|${conditionalHit.scope}|${conditionalHit.fromCount}|${conditionalHit.toCount ?? 'open'}`
+      : splitPrice
+        ? `split:${splitPrice.kind}|${splitPrice.baseScope}|${splitPrice.monthIndex}`
+        : volumeHit
+          ? `${volumeHit.flightScope}|${volumeHit.fromCount}|${volumeHit.toCount ?? 'open'}`
+          : 'card';
     const handlingPhrase = handlingChargePhrase(rec);
     const flightScenario = resolveLineFlightScenario({ sourceRef });
     const rateOrigin = rateOriginFromRecord(rec).rateOrigin;
@@ -2167,7 +2218,9 @@ function aggregateBuckets(
         uom: 'Per Flight',
         sourceType: rec.sourceType,
         records: [],
-        volumeHit,
+        volumeHit: lineVolumeHit,
+        conditionalBand: conditionalHit,
+        labelGroundWindow: Boolean(conditionalHit) && groundPercent > 0,
         splitPrice: splitPrice ?? undefined,
         groundSurchargeApplied,
         handlingPhrase,
@@ -2189,7 +2242,20 @@ function aggregateBuckets(
     map.set(key, bucket);
   }
 
-  return [...map.values()];
+  const buckets = [...map.values()];
+  const conditional = buckets.filter((bucket) => bucket.conditionalBand);
+  if (conditional.length === 0) return buckets;
+  const rest = buckets.filter((bucket) => !bucket.conditionalBand);
+  conditional.sort((a, b) => {
+    const phrase = a.handlingPhrase.localeCompare(b.handlingPhrase);
+    if (phrase !== 0) return phrase;
+    const aircraft = a.aircraftType.localeCompare(b.aircraftType);
+    if (aircraft !== 0) return aircraft;
+    const from = (a.conditionalBand?.fromCount ?? 0) - (b.conditionalBand?.fromCount ?? 0);
+    if (from !== 0) return from;
+    return Number(a.groundSurchargeApplied === true) - Number(b.groundSurchargeApplied === true);
+  });
+  return [...conditional, ...rest];
 }
 
 /**
@@ -2332,6 +2398,12 @@ function handlingChargePhrase(rec: BillingPreparationRecordDocument): string {
 }
 
 function groundTimePhrase(bucket: AggregateBucket): string {
+  if (bucket.conditionalBand) {
+    if (!bucket.labelGroundWindow) return '';
+    return bucket.groundSurchargeApplied
+      ? ' [beyond 75 minutes ground time]'
+      : ' [within 75 minutes ground time]';
+  }
   const minutes = bucket.records
     .map((rec) => {
       const sourceRef = {

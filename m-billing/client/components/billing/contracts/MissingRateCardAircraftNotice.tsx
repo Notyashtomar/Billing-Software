@@ -178,7 +178,11 @@ export function MissingRateCardAircraftNotice({
         }
         setFlights(rows.map(flightFromSource));
         const catalog = master?.data;
-        setIcaoOf(Array.isArray(catalog) ? createAircraftIcaoLookup(catalog) : null);
+        // The lookup is itself a function. Pass an updater so React stores it
+        // instead of calling it with the previous state (null).
+        setIcaoOf(() =>
+          Array.isArray(catalog) ? createAircraftIcaoLookup(catalog) : null,
+        );
       })
       .catch(() => {
         if (!cancelled) setFailed(true);

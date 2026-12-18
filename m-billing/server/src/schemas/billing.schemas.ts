@@ -895,6 +895,16 @@ export class BillingPriceCardAirline {
   @Prop({ required: true, trim: true })
   aircraftType: string;
 
+  /**
+   * Missing or single: this card prices only `aircraftType`.
+   * multiple: `aircraftTypes`. contract: the aircraft list on the airline contract.
+   */
+  @Prop({ enum: ['single', 'multiple', 'contract'] })
+  aircraftScope?: 'single' | 'multiple' | 'contract';
+
+  @Prop({ type: [String], default: undefined })
+  aircraftTypes?: string[];
+
   @Prop({ required: true, enum: ['Dom', 'Int', 'Ta', 'DomCargo', 'IntCargo'] })
   category: string;
 
@@ -926,6 +936,30 @@ export class BillingPriceCardAirline {
 
   @Prop()
   incrementalPrice?: number;
+
+  /**
+   * Optional bands on this one rate card: terminal, domestic/international,
+   * and a flight-count range. Absent on every existing card, which keeps the flat price.
+   */
+  @Prop({
+    type: [
+      {
+        terminal: { type: String, default: '' },
+        category: { type: String },
+        fromCount: { type: Number },
+        toCount: { type: Number, default: null },
+        price: { type: Number },
+      },
+    ],
+    default: undefined,
+  })
+  conditionalRates?: Array<{
+    terminal: '' | 'T1' | 'T2';
+    category: 'Dom' | 'Int';
+    fromCount: number;
+    toCount: number | null;
+    price: number;
+  }>;
 
   @Prop({ required: true, trim: true })
   stationCode: string;

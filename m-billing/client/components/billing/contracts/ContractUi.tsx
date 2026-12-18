@@ -41,9 +41,9 @@ export const contractUi = {
   panelDesc: 'mt-0.5 text-xs font-medium text-slate-500',
 
   section:
-    'contract-section overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs',
+    'contract-section overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-sm',
   sectionTitle: 'text-sm font-bold tracking-wide text-white sm:text-[15px]',
-  sectionDesc: 'mt-0.5 text-[11px] font-medium text-[#F1FF5E]',
+  sectionDesc: 'mt-1 text-xs font-medium leading-5 text-white/90',
 
   rail:
     'flex shrink-0 flex-col flex-nowrap gap-1 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-1.5 sm:w-52',
@@ -54,15 +54,15 @@ export const contractUi = {
   railItemCollapsed:
     'flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold transition-[background-color,color,transform] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--billing-accent)]/40',
   railItemIdle:
-    'text-slate-600 hover:bg-white hover:text-[#1C0770]',
+    'border border-slate-300 bg-white text-slate-800 hover:border-[#1C0770] hover:text-[#1C0770]',
   railItemActive:
-    'bg-[#1C0770] text-white shadow-sm',
+    'border border-[#1C0770] bg-[#1C0770] text-white shadow-sm',
   railItemHint: 'mt-0.5 block text-[11px] font-medium opacity-80',
   railToggle:
     'inline-flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--billing-accent)]/40 sm:justify-start sm:px-3',
 
   toggleCard:
-    'flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 transition-colors duration-150 hover:border-[#F1FF5E] hover:bg-[#F1FF5E]/25 has-[:checked]:border-[#1C0770] has-[:checked]:bg-[#1C0770] has-[:checked]:text-white',
+    'flex cursor-pointer items-start gap-3 rounded-xl border border-slate-300 bg-white p-3.5 shadow-sm transition-colors duration-150 hover:border-[#1C0770] hover:bg-slate-50 has-[:checked]:border-[#1C0770] has-[:checked]:bg-[#1C0770] has-[:checked]:text-white',
 
   identityCell: 'min-w-0',
   identityPrimary: 'truncate text-[15px] font-bold tracking-tight text-slate-900',
@@ -116,10 +116,10 @@ export const contractUi = {
   dialogHeader:
     'contract-dialog-header shrink-0 space-y-1 border-b border-[#1C0770] !bg-[#1C0770] px-5 py-4 pr-12 text-left sm:px-6',
   dialogFooter:
-    'sticky bottom-0 z-20 flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 !bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6',
+    'z-20 flex shrink-0 flex-col gap-3 border-t border-slate-300 !bg-white px-5 py-3 shadow-[0_-6px_16px_-12px_rgba(28,7,112,0.35)] sm:flex-row sm:items-center sm:justify-between sm:px-6',
 
   nestedCard:
-    'rounded-xl border border-slate-200 bg-white p-4 shadow-xs',
+    'rounded-xl border border-slate-300 bg-slate-50/70 p-4 shadow-sm',
   /** Scrolls inside its own box. No scrollbar is drawn and the page behind does not move. */
   scrollHidden:
     'overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
@@ -389,7 +389,7 @@ export function ContractField({
 }
 
 const safetyInput =
-  'w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 shadow-xs placeholder:text-slate-400 transition-[border-color,box-shadow] duration-150 hover:border-[color:var(--billing-border-strong)] focus:border-[color:var(--billing-primary)] focus:outline-none focus:ring-2 focus:ring-[color:var(--billing-accent)]/40 disabled:cursor-not-allowed disabled:opacity-50';
+  'w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 transition-[border-color,box-shadow] duration-150 hover:border-[#1C0770] focus:border-[#1C0770] focus:outline-none focus:ring-2 focus:ring-[#1C0770]/20 disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ContractInput(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cn(safetyInput, props.className)} />;

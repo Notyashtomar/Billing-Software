@@ -485,6 +485,20 @@ export interface BillingPriceCardAirline {
   /** Second same-day flight of this airline and aircraft uses incrementalPrice. */
   incrementalFlightsActive?: boolean;
   incrementalPrice?: number;
+  /**
+   * Optional bands on this card. Missing means the flat price is used,
+   * which is every rate card saved before this option existed.
+   */
+  conditionalRates?: Array<{
+    terminal: '' | 'T1' | 'T2';
+    category: 'Dom' | 'Int';
+    fromCount: number;
+    toCount: number | null;
+    price: number;
+  }>;
+  /** Missing means this card prices only its aircraft type. */
+  aircraftScope?: 'single' | 'multiple' | 'contract';
+  aircraftTypes?: string[];
   stationCode: string;
   active: boolean;
   createdAt?: string;

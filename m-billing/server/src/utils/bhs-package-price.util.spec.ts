@@ -172,6 +172,27 @@ describe('resolveBhsScheduledUnitPrice', () => {
     expect(pickBhsPackagePriceEntry(rows, 'B77F', 'International')?.price).toBe(204994.08);
   });
 
+  it('prices A330-200 from the parent A330 group when no subtype row exists', () => {
+    const rows = [
+      {
+        aircraftType: 'A330/B777/B747',
+        category: 'Int',
+        price: 3350,
+        validFrom: '2025-11-15',
+      },
+      {
+        aircraftType: 'A319/A320/A321/B737',
+        category: 'Int',
+        price: 1690,
+        validFrom: '2025-11-15',
+      },
+    ];
+    expect(pickBhsPackagePriceEntry(rows, 'A330-200', 'International')?.price).toBe(3350);
+    expect(pickBhsPackagePriceEntry(rows, 'A330-300', 'International')?.price).toBe(3350);
+    expect(pickBhsPackagePriceEntry(rows, 'B777-300ER', 'International')?.price).toBe(3350);
+    expect(pickBhsPackagePriceEntry(rows, 'A320-200', 'International')?.price).toBe(1690);
+  });
+
   it('uses the A320 price for A321-200 when both store the same ICAO', () => {
     const rows = [
       { aircraftType: 'A320', category: 'Int', price: 1608, validFrom: '2026-07-01' },
@@ -186,7 +207,32 @@ describe('resolveBhsScheduledUnitPrice', () => {
     expect(pickBhsPackagePriceEntry(rows, 'A321-200', 'International', null, icaoOf)?.price).toBe(
       1608,
     );
-    expect(pickBhsPackagePriceEntry(rows, 'A321-200', 'International')).toBeNull();
+    expect(pickBhsPackagePriceEntry(rows, 'A321-200', 'International')?.price).toBe(1608);
+  });
+
+  it('prices A330-300 from the A330 card when they are the same aircraft', () => {
+    const rows = [
+      { aircraftType: 'A330', category: 'Int', price: 2349, validFrom: '2026-07-01' },
+      { aircraftType: 'B777', category: 'Dom', price: 2349, validFrom: '2026-07-01' },
+      { aircraftType: 'B787', category: 'Dom', price: 2349, validFrom: '2026-07-01' },
+    ];
+    expect(pickBhsPackagePriceEntry(rows, 'A330-300', 'International')?.aircraftType).toBe('A330');
+    expect(pickBhsPackagePriceEntry(rows, 'A330', 'International')?.aircraftType).toBe('A330');
+    expect(pickBhsPackagePriceEntry(rows, 'A330-300', 'International')?.price).toBe(2349);
+  });
+
+  it('prices A321-200 from A320-200 when the airline has no A321 rate', () => {
+    const rows = [
+      { aircraftType: 'A320', category: 'Int', price: 2000, validFrom: '2026-01-01' },
+      { aircraftType: 'B767', category: 'Int', price: 2850, validFrom: '2026-01-01' },
+    ];
+    expect(pickBhsPackagePriceEntry(rows, 'A321-200', 'International')?.price).toBe(2000);
+    expect(pickBhsPackagePriceEntry(rows, 'A320-200', 'International')?.price).toBe(2000);
+    const onlyA321 = [
+      { aircraftType: 'A321-200', category: 'Int', price: 2000, validFrom: '2026-01-01' },
+    ];
+    expect(pickBhsPackagePriceEntry(onlyA321, 'A320-200', 'International')?.price).toBe(2000);
+    expect(pickBhsPackagePriceEntry(rows, 'A321-NEO', 'International')).toBeNull();
   });
 
   it('does not mix different prices that share only a wake-letter ICAO', () => {

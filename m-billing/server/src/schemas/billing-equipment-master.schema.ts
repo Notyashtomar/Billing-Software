@@ -48,3 +48,13 @@ BillingEquipmentMasterSchema.index(
   { sortIndex: 1, itemNo: 1 },
   { partialFilterExpression: { docType: BillingDocType.EquipmentMaster } },
 );
+BillingEquipmentMasterSchema.index(
+  { itemNo: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      docType: BillingDocType.EquipmentMaster,
+      itemNo: { $gt: '' },
+    },
+  },
+);

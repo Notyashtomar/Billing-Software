@@ -1,7 +1,9 @@
 import {
   aircraftTokenMatchesFlight,
+  isClassicNarrowBody200Sibling,
   normalizeStoredFlightCategory,
   pickBestRateCardForFlight,
+  rateCardAircraftTokens,
   rateCardMatchesFlightCategory,
   selectSharedIcaoRateCards,
 } from './aircraft-type-match.util';
@@ -26,6 +28,16 @@ export type BhsPackagePriceRow = {
   flightOperation?: 'scheduled' | 'additional' | null;
   incrementalFlightsActive?: boolean | null;
   incrementalPrice?: number | null;
+  /** Missing or single: this card prices only aircraftType. */
+  aircraftScope?: 'single' | 'multiple' | 'contract' | null;
+  /** Copied through so enrichment can store bands. Not used when choosing the row. */
+  conditionalRates?: Array<{
+    terminal: '' | 'T1' | 'T2';
+    category: 'Dom' | 'Int';
+    fromCount: number;
+    toCount: number | null;
+    price: number;
+  }> | null;
 };
 
 function compactAircraft(value: string): string {
@@ -162,13 +174,36 @@ function pickBaseHandlingBand(rows: BhsPackagePriceRow[], flightCategory: string
   return latestPriced(pool);
 }
 
-function collectAircraftMatches(
+function narrowBody200SiblingRows(
   priced: BhsPackagePriceRow[],
   flightAircraft: string,
   categoryOfFlight: string,
 ): BhsPackagePriceRow[] {
+  const hits = priced.filter((entry) =>
+    rateCardAircraftTokens(entry).some((token) =>
+      isClassicNarrowBody200Sibling(flightAircraft, token),
+    ),
+  );
+  const sameCategory = hits.filter((entry) =>
+    sameFlightCategory(entry.category, categoryOfFlight),
+  );
+  return sameCategory.length > 0 ? sameCategory : hits;
+}
+
+function collectAircraftMatches(
+  priced: BhsPackagePriceRow[],
+  flightAircraft: string,
+  categoryOfFlight: string,
+  contractAircraft?: string[] | null,
+): BhsPackagePriceRow[] {
   return priced.filter((entry) => {
-    const hit = pickBestRateCardForFlight([entry], flightAircraft, categoryOfFlight);
+    const hit = pickBestRateCardForFlight(
+      [entry],
+      flightAircraft,
+      categoryOfFlight,
+      undefined,
+      contractAircraft,
+    );
     return hit != null;
   });
 }
@@ -207,10 +242,13 @@ export function pickBhsPackagePriceEntry(
   categoryOfFlight: string,
   tariffCode?: string | null,
   icaoOf?: (aircraftType: string) => string | null,
+  contractAircraft?: string[] | null,
 ): BhsPackagePriceRow | null {
-  const priced = entries.filter(
-    (entry) => entry.price != null && Number.isFinite(Number(entry.price)) && Number(entry.price) > 0,
-  );
+  const priced = entries.filter((entry) => {
+    const flat = entry.price != null && Number.isFinite(Number(entry.price)) && Number(entry.price) > 0;
+    const conditional = Array.isArray(entry.conditionalRates) && entry.conditionalRates.length > 0;
+    return flat || conditional;
+  });
   if (priced.length === 0) return null;
 
   if (/cargo/i.test(categoryOfFlight)) {
@@ -225,14 +263,24 @@ export function pickBhsPackagePriceEntry(
     if (freighterHits.length > 1) return pickBaseHandlingBand(freighterHits, categoryOfFlight);
   }
 
-  const aircraftMatches = collectAircraftMatches(priced, flightAircraft, categoryOfFlight);
+  const aircraftMatches = collectAircraftMatches(
+    priced,
+    flightAircraft,
+    categoryOfFlight,
+    contractAircraft,
+  );
   if (aircraftMatches.length === 1) return aircraftMatches[0];
   if (aircraftMatches.length > 1) {
     return pickBaseHandlingBand(aircraftMatches, categoryOfFlight);
   }
 
   const ignoreCategory = priced.map((entry) => ({ ...entry, category: '' }));
-  const anyCategoryMatches = collectAircraftMatches(ignoreCategory, flightAircraft, '');
+  const anyCategoryMatches = collectAircraftMatches(
+    ignoreCategory,
+    flightAircraft,
+    '',
+    contractAircraft,
+  );
   if (anyCategoryMatches.length === 1) {
     return (
       priced.find((entry) => entry.aircraftType === anyCategoryMatches[0].aircraftType) ??
@@ -245,6 +293,11 @@ export function pickBhsPackagePriceEntry(
     );
     return pickBaseHandlingBand(restored, categoryOfFlight);
   }
+
+  // A321-200 and A320-200 share one rate when the airline priced only one of them.
+  const sibling = narrowBody200SiblingRows(priced, flightAircraft, categoryOfFlight);
+  if (sibling.length === 1) return sibling[0];
+  if (sibling.length > 1) return pickBaseHandlingBand(sibling, categoryOfFlight);
 
   const family = bhsAircraftFamily(flightAircraft);
   if (family) {
@@ -305,9 +358,10 @@ export function pickBhsPackagePriceEntry(
 }
 
 export function packagePriceFromEntry(entry: BhsPackagePriceRow | null): number | undefined {
-  if (entry?.price == null) return undefined;
-  const price = Number(entry.price);
-  return Number.isFinite(price) && price > 0 ? price : undefined;
+  const price = Number(entry?.price);
+  if (Number.isFinite(price) && price > 0) return price;
+  const first = entry?.conditionalRates?.find((row) => Number(row.price) > 0);
+  return first ? Number(first.price) : undefined;
 }
 
 export type BhsScheduledPricingBasis = 'bhs_package' | 'rate_card';

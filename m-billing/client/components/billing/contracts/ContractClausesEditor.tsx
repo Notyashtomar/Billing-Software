@@ -21,9 +21,27 @@ type Props = {
   clauses: BillingContractClause[];
   onChange: (clauses: BillingContractClause[]) => void;
   disabled?: boolean;
-  /** Opens the SGHA tab, where ferry, technical landing, return to ramp and standby are entered. */
+  /** Letters typed in the SGHA search. Blank shows every clause. */
+  query?: string;
+  /** Opens the percentage terms, where ferry, technical landing, return to ramp and standby are entered. */
   onOpenSghaTab?: () => void;
 };
+
+export function clauseMatchesSghaSearch(clause: BillingContractClause, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return false;
+  const haystack = [
+    clauseHeadline(clause),
+    clauseTypeName(clause),
+    clause.label,
+    clause.body,
+    appliesToSummary(clause.appliesTo),
+    clauseFigures(clause),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes(needle);
+}
 
 function newClause(): BillingContractClause {
   return {
@@ -122,13 +140,32 @@ function clauseFigures(clause: BillingContractClause): string {
   return parts.join(' · ');
 }
 
-export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaTab }: Props) {
+export function ContractClausesEditor({
+  clauses,
+  onChange,
+  disabled,
+  query = '',
+  onOpenSghaTab,
+}: Props) {
   // Positions refer to the full saved list, so hidden SGHA-tab clauses are never disturbed.
   const visible = clauses
     .map((clause, index) => ({ clause, index }))
     .filter((row) => !isSghaTabClauseType(row.clause.clauseType));
+  const needle = query.trim().toLowerCase();
   const onSghaTab = clauses.filter((clause) => isSghaTabClauseType(clause.clauseType));
   const sghaTabNames = [...new Set(onSghaTab.map((clause) => clauseTypeLabel(clause.clauseType)))];
+  const shown = visible
+    .filter((row) => !needle || clauseMatchesSghaSearch(row.clause, needle))
+    .sort((a, b) => {
+      if (!needle) return a.index - b.index;
+      const rank = (clause: BillingContractClause) => {
+        const name = clauseHeadline(clause).toLowerCase();
+        if (name.startsWith(needle)) return 0;
+        if (name.includes(needle)) return 1;
+        return 2;
+      };
+      return rank(a.clause) - rank(b.clause) || a.index - b.index;
+    });
 
   const [openRows, setOpenRows] = useState<Set<number>>(new Set());
   const [justAdded, setJustAdded] = useState<number | null>(null);
@@ -186,7 +223,7 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[color:var(--billing-text-muted)]">
           <span className="font-semibold text-[color:var(--billing-heading)]">
-            {visible.length} clause{visible.length === 1 ? '' : 's'}
+            {needle ? shown.length : visible.length} clause{(needle ? shown.length : visible.length) === 1 ? '' : 's'}
           </span>
           {visible.length > 0 ? ' · open a clause to edit it' : ''}
         </p>
@@ -202,11 +239,10 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
         </button>
       </div>
 
-      {onSghaTab.length > 0 ? (
-        <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-          {sghaTabNames.join(', ')} {onSghaTab.length === 1 ? 'is' : 'are'} set on the SGHA tab and{' '}
-          {onSghaTab.length === 1 ? 'is' : 'are'} not repeated here. The saved wording stays with the
-          contract.
+      {!needle && onSghaTab.length > 0 ? (
+        <p className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          {sghaTabNames.join(', ')} {onSghaTab.length === 1 ? 'is' : 'are'} entered in the percentage
+          terms above and {onSghaTab.length === 1 ? 'is' : 'are'} not repeated here.
           {onOpenSghaTab ? (
             <>
               {' '}
@@ -215,7 +251,7 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
                 onClick={onOpenSghaTab}
                 className="font-semibold text-[#1C0770] underline-offset-2 hover:underline"
               >
-                Open SGHA terms
+                Show percentage terms
               </button>
             </>
           ) : null}
@@ -223,13 +259,16 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
       ) : null}
 
       {visible.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-[color:var(--billing-border-strong)] bg-[color:var(--billing-surface)] px-3 py-5 text-sm text-[color:var(--billing-text-muted)]">
+        <p className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-5 text-sm text-slate-600">
           No clauses yet. Use Add clause to include contract conditions.
         </p>
       ) : null}
+      {needle && visible.length > 0 && shown.length === 0 ? (
+        <p className="text-sm text-slate-500">No clause matches “{query.trim()}”.</p>
+      ) : null}
 
       <div className="flex flex-col gap-2">
-        {visible.map(({ clause, index }) => {
+        {shown.map(({ clause, index }) => {
           const rowId = `clause-${index}`;
           const open = openRows.has(index);
           const typeName = clauseTypeName(clause);
@@ -253,8 +292,8 @@ export function ContractClausesEditor({ clauses, onChange, disabled, onOpenSghaT
               key={rowId}
               ref={justAdded === index ? addedRowRef : undefined}
               className={cn(
-                'rounded-xl border bg-[color:var(--billing-surface)] transition-colors',
-                open ? 'border-[#1C0770]' : 'border-[color:var(--billing-border)]',
+                'rounded-xl border bg-white shadow-sm transition-colors',
+                open ? 'border-[#1C0770]' : 'border-slate-300',
               )}
             >
               <div className="flex items-start gap-1 p-1.5">

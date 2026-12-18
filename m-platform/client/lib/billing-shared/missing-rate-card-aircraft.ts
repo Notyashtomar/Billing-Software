@@ -57,8 +57,11 @@ const AIRCRAFT_CODE_ALIASES: Record<string, string> = {
   B748: 'B747',
 };
 
-export function compactAircraftType(value: string): string {
-  return value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+export function compactAircraftType(value: string | null | undefined): string {
+  return String(value ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
 }
 
 export function canonicalAircraftType(value: string): string {
