@@ -7,7 +7,6 @@ import {
   type SearchableComboOption,
 } from '@/components/ui/SearchableCombobox';
 import { cn } from '@/lib/utils';
-import { contractUi } from './ContractUi';
 
 type Props = {
   /** Aircraft types suggested from scheduled flights & advance schedule for this airline/period. */
@@ -134,7 +133,7 @@ export function ContractAircraftTypePicker({
     >
       <section
         aria-label="Add aircraft"
-        className="flex min-h-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5"
+        className="flex min-h-0 flex-col gap-3 overflow-hidden rounded-xl border border-slate-300 bg-white p-3.5 shadow-sm"
       >
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
@@ -218,7 +217,7 @@ export function ContractAircraftTypePicker({
           </button>
         </div>
 
-        <div className={cn('max-h-56 min-h-0 lg:max-h-none lg:flex-1', contractUi.scrollHidden)}>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {pendingSuggestions.length > 0 ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {pendingSuggestions.map((aircraftType) => (
@@ -247,7 +246,7 @@ export function ContractAircraftTypePicker({
 
       <section
         aria-label="Selected aircraft"
-        className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white"
+        className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm"
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3.5 py-2.5">
           <p className="text-sm font-semibold text-slate-800">
@@ -266,7 +265,7 @@ export function ContractAircraftTypePicker({
           </button>
         </div>
 
-        <div className={cn('max-h-72 min-h-0 lg:max-h-none lg:flex-1', contractUi.scrollHidden)}>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {selectedTypes.length === 0 ? (
             <p className="px-3.5 py-6 text-center text-sm text-slate-500">
               No aircraft added yet. Add types from the left.

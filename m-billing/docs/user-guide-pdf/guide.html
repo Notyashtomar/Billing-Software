@@ -42,8 +42,9 @@
   <div class="tag">Bird Flight Services · Billing</div>
   <h1>Billing user guide</h1>
   <p class="sub">What each new screen is for, where to find it, and how to use it, step by step.</p>
-  <p class="meta">Pictures taken at station DEL on 4 December 2026.<br>
-  Every example is a billing case. Where the figures are real figures from DEL, the example says so.</p>
+  <p class="meta">Pictures taken at station DEL on 4 December 2026. Text updated 18 December 2026.<br>
+  Every example is a billing case. Where the figures are real figures from DEL, the example says so.<br>
+  Contract screens come first. Prices, then billing, follow.</p>
 </section>
 
 <section class="feature">
@@ -61,6 +62,7 @@
   <h3>Three rules that apply everywhere</h3>
   <ul>
     <li><b>Check the station first.</b> The station is shown at the top left. A contract, price, charge or payment saved at DEL does not exist at MAA.</li>
+    <li><b>Do the contract first.</b> Set the airline, the aircraft, the percentages and the clauses. Then set the prices. Then bill. The steps are the same for every airline and every service.</li>
     <li><b>Refresh after a change.</b> A new price or contract term does not rewrite flights already in Preparation. Open Workflow → Preparation and click <b>Refresh</b>.</li>
     <li><b>Nothing changes until you enter it.</b> Every new contract term is empty to start with. A contract you have not edited bills exactly as before.</li>
   </ul>
@@ -70,18 +72,21 @@
     <tr><td>1</td><td><b>Contracts list</b></td><td>Find a contract and see its terms at a glance</td></tr>
     <tr><td>2</td><td><b>Contract: General</b></td><td>Name, airline, dates, concession mode</td></tr>
     <tr><td>3</td><td><b>Contract: Aircraft</b></td><td>Which aircraft the contract covers</td></tr>
-    <tr><td>4</td><td><b>Contract: SGHA terms</b></td><td>Every percentage in one list</td></tr>
+    <tr><td>4</td><td><b>Contract: SGHA Clauses and conditions</b></td><td>Percentages, then clauses, on one tab</td></tr>
     <tr><td>5</td><td><b>Delay charged in steps</b></td><td>A higher percent for a longer delay</td></tr>
     <tr><td>6</td><td><b>Cancellation windows</b></td><td>A different percent by hours of notice</td></tr>
     <tr><td>7</td><td><b>Change of load</b></td><td>A second percent for technical landing and return to ramp</td></tr>
     <tr><td>8</td><td><b>ADS equipment rules</b></td><td>Free allowance and special conditions</td></tr>
     <tr><td>9</td><td><b>Station tariff for unlisted equipment</b></td><td>Charge what the contract does not list</td></tr>
     <tr><td>10</td><td><b>Price revision</b></td><td>Raise or lower prices from a date</td></tr>
-    <tr><td>11</td><td><b>Rate cards</b></td><td>Additional-flight price, station adhoc rates, shared prices</td></tr>
-    <tr><td>12</td><td><b>ADS unbilled usage</b></td><td>Find equipment used and not charged</td></tr>
-    <tr><td>13</td><td><b>Other charges</b></td><td>Monthly charges and disbursements</td></tr>
-    <tr><td>14</td><td><b>Payments</b></td><td>Record money received; see what is owed and the interest</td></tr>
-    <tr><td>15</td><td><b>Preparation</b></td><td>Refresh flights; bill a cancelled flight</td></tr>
+    <tr><td>11</td><td><b>Rate cards</b></td><td>Additional-flight price, conditional rates, station adhoc rates</td></tr>
+    <tr><td>12</td><td><b>Equipment Master</b></td><td>One code for each equipment, service, and manpower</td></tr>
+    <tr><td>13</td><td><b>ROE Master</b></td><td>One dollar rate for every station</td></tr>
+    <tr><td>14</td><td><b>ADS usage and unbilled</b></td><td>What was used, and what was charged nothing</td></tr>
+    <tr><td>15</td><td><b>Other charges</b></td><td>Monthly charges and disbursements</td></tr>
+    <tr><td>16</td><td><b>Payments</b></td><td>Record money received; see what is owed and the interest</td></tr>
+    <tr><td>17</td><td><b>Preparation</b></td><td>Refresh flights; bill a cancelled flight</td></tr>
+    <tr><td>18</td><td><b>One path, fewer pages</b></td><td>How to add the next term without a new screen</td></tr>
   </table>
 </section>
 
@@ -107,7 +112,7 @@
 <section class="feature">
   <div class="tag">2 · Master → Contracts</div>
   <h2>Contract: General tab</h2>
-  <p><b>Purpose.</b> Set who the contract is with, when it applies, and how concession is billed. The whole tab fits on one screen.</p>
+  <p><b>Purpose.</b> Set who the contract is with, when it applies, and how concession is billed. The whole tab fits on one screen. The airline name stays at the top left on this tab and on Aircraft, SGHA Clauses and conditions, and Document, with the airline code beside it and the contract number under the name.</p>
   <p class="where"><b>Where:</b> Master → Contracts → <b>⋯</b> → Edit (or <b>New contract</b>) → <b>General</b></p>
   <h3>Steps</h3>
   <ol>
@@ -127,13 +132,13 @@
 <section class="feature">
   <div class="tag">3 · Master → Contracts</div>
   <h2>Contract: Aircraft tab</h2>
-  <p><b>Purpose.</b> List the aircraft types the contract prices. The same list is used by every ADS equipment rule.</p>
+  <p><b>Purpose.</b> List the aircraft types the contract prices. The same list is used by every ADS equipment rule. The airline name at the top left is the airline this contract is for.</p>
   <p class="where"><b>Where:</b> Master → Contracts → Edit → <b>Aircraft</b></p>
   <h3>Steps</h3>
   <ol>
     <li>On the left, search the aircraft catalog and click <b>Add</b>.</li>
     <li>Or click a type under <b>Flown by this airline</b>. These are types the airline flew that are not on the contract yet. <b>Add all</b> adds them together.</li>
-    <li>On the right, check the <b>Selected aircraft</b>. Click the cross on a row to remove a type.</li>
+    <li>On the right, check the <b>Selected aircraft</b>. Click the cross on a row to remove a type. Each list scrolls on its own. The tab names and <b>Save changes</b> stay in place.</li>
     <li>Click <b>Save changes</b>.</li>
   </ol>
   <figure><img src="screens/contract-aircraft.png" alt="Contract Aircraft tab"><figcaption>Add on the left, selected aircraft on the right.</figcaption></figure>
@@ -144,19 +149,21 @@
 
 <section class="feature">
   <div class="tag">4 · Master → Contracts</div>
-  <h2>Contract: SGHA terms</h2>
-  <p><b>Purpose.</b> Enter the percentages from the SGHA that change the price of a flight: diverted, return to ramp, cancellation, technical landing, standby, ferry, overnight, late arrival, ground time, delay, split turnaround.</p>
-  <p class="where"><b>Where:</b> Master → Contracts → Edit → <b>SGHA</b></p>
+  <h2>Contract: SGHA Clauses and conditions</h2>
+  <p><b>Purpose.</b> Enter the percentages from the SGHA, then the clauses, on one tab. The percentages change the price of a flight: diverted, return to ramp, cancellation, technical landing, standby, ferry, overnight, late arrival, ground time, delay, split turnaround. The clauses sit under that list.</p>
+  <p class="where"><b>Where:</b> Master → Contracts → Edit → <b>SGHA Clauses and conditions</b></p>
   <h3>Steps</h3>
   <ol>
-    <li>Click a term to open it.</li>
+    <li>Type in <b>Search terms and clauses</b>. A matching percentage moves to the top. A matching clause stays in the clause list and the other clauses hide.</li>
+    <li>Click a percentage to open it.</li>
     <li>Type the percent from the agreement.</li>
     <li>Click the term again to close it. The value is kept.</li>
-    <li>Repeat for each term the agreement has. Leave the others empty.</li>
+    <li>Repeat for each percentage the agreement has. Leave the others empty.</li>
+    <li>Scroll to <b>Clauses</b>. Click a clause to edit it, or click <b>Add clause</b> for a new one. Ferry, technical landing, return to ramp and standby are not listed again. Their percentages are in the list above.</li>
     <li>Click <b>Save changes</b>.</li>
   </ol>
-  <p><b>Reset percentages</b> (top right) clears every percentage, delay step and cancellation window. It does not clear the volume rates.</p>
-  <figure><img src="screens/contract-sgha.png" alt="SGHA terms"><figcaption>One list holds every term. Each opens when clicked.</figcaption></figure>
+  <p><b>Reset percentages</b> (top right of the percentage list) clears every percentage, delay step and cancellation window. It does not remove clauses. Comprehensive rates based on volume are not edited on this tab.</p>
+  <figure><img src="screens/contract-sgha.png" alt="SGHA terms"><figcaption>The percentages are first. The clauses are on the same tab, underneath.</figcaption></figure>
   <div class="example"><div class="label">Real-life example</div>
     The agreement says a flight that returns to the ramp is charged 50% of the handling price. Open <b>Return to ramp percentage</b>, type 50, save. A return-to-ramp flight on a 1,50,619 price is then billed 75,309.50.
   </div>
@@ -166,7 +173,7 @@
   <div class="tag">5 · Master → Contracts → SGHA</div>
   <h2>Delay charged in steps</h2>
   <p><b>Purpose.</b> Use when the agreement raises the delay charge with the hours of delay, instead of one percent after six hours.</p>
-  <p class="where"><b>Where:</b> Master → Contracts → Edit → SGHA → <b>Delay additional</b></p>
+  <p class="where"><b>Where:</b> Master → Contracts → Edit → SGHA Clauses and conditions → <b>Delay additional</b></p>
   <h3>Steps</h3>
   <ol>
     <li>Open <b>Delay additional</b>.</li>
@@ -197,7 +204,7 @@
   <div class="tag">6 · Master → Contracts → SGHA</div>
   <h2>Cancellation with more than one window</h2>
   <p><b>Purpose.</b> Use when the cancellation charge depends on how late the airline told you.</p>
-  <p class="where"><b>Where:</b> Master → Contracts → Edit → SGHA → <b>Cancellation within hours</b></p>
+  <p class="where"><b>Where:</b> Master → Contracts → Edit → SGHA Clauses and conditions → <b>Cancellation within hours</b></p>
   <h3>Steps</h3>
   <ol>
     <li>Open <b>Cancellation within hours</b>.</li>
@@ -228,7 +235,7 @@
   <div class="tag">7 · Master → Contracts → SGHA</div>
   <h2>Change of load: a second percent</h2>
   <p><b>Purpose.</b> Many agreements charge a technical landing or a return to ramp at one percent when the load does not change, and a higher percent when passengers or cargo are offloaded or loaded.</p>
-  <p class="where"><b>Where:</b> Master → Contracts → Edit → SGHA → <b>Technical handling charges</b>, and <b>Return to ramp percentage</b></p>
+  <p class="where"><b>Where:</b> Master → Contracts → Edit → SGHA Clauses and conditions → <b>Technical handling charges</b>, and <b>Return to ramp percentage</b></p>
   <h3>Steps</h3>
   <ol>
     <li>Open <b>Technical handling charges</b>.</li>
@@ -283,7 +290,7 @@
   <p class="where"><b>Where:</b> Master → Rate cards → <b>ADS</b> → below the equipment table → <b>Charge equipment not in this table at the station tariff</b></p>
   <h3>Steps</h3>
   <ol>
-    <li>First open <b>Billed Services → ADS unbilled</b> and read the <b>Station tariff</b> column, to see what would be charged (section 12).</li>
+    <li>First open <b>Billed Services → ADS unbilled</b> and read the <b>Station tariff</b> column, to see what would be charged (section 14).</li>
     <li>Open <b>Master → Rate cards → ADS</b> and choose the airline.</li>
     <li>Scroll below the table and tick <b>Charge equipment not in this table at the station tariff</b>.</li>
     <li>Click <b>Save changes</b>, then <b>Refresh</b> in Preparation.</li>
@@ -355,16 +362,59 @@
   </ol>
   <p>These rates price RAF flights. They are also the station tariff used by the switch in section 9. A rate marked Template is shared by all stations; editing it saves a copy for your station only.</p>
 
+  <h3>Conditional rates on one card</h3>
+  <p>Turn on <b>Add conditional rates</b> when the BHS price depends on the terminal and how many flights the airline has operated.</p>
+  <ol>
+    <li>Edit a BHS price row and turn the switch on. The single price box hides.</li>
+    <li>Choose <b>One aircraft</b>, <b>Several aircraft</b>, or <b>Aircraft on the contract</b>.</li>
+    <li>For each band, choose the terminal (T1, T2, or Any), Domestic or International, the flight-count range, and the price. Leave <b>Flights to</b> blank when the price applies from that count upward.</li>
+    <li>Click <b>Add condition</b> for another band. Save.</li>
+  </ol>
+  <p>On the invoice, one band is one line for that aircraft and flight category. Leave the switch off for a card that has one price. Cards saved before this switch are unchanged.</p>
+
   <h3>Aircraft that share a price</h3>
   <p>When a flight's aircraft has no price row, the system uses the price of another aircraft with the <b>same ICAO code</b> in Master → Aircraft Master. Use the <b>Missing ICAO</b> filter there to fill blank codes.</p>
   <figure><img src="screens/rate-cards.png" alt="Rate cards"><figcaption>Rate cards at DEL: BHS, ADS and RAF. ADS opens equipment rules for one airline.</figcaption></figure>
   <div class="example"><div class="label">Real-life example</div>
-    An airline adds an extra Diwali flight outside its schedule. Its agreement prices extra flights at 1,75,000 instead of the scheduled 1,50,619. Add a BHS row for the aircraft with flight operation <b>Additional</b> and price 1,75,000. Operations mark the flight "Additional" on the flight report, and it is billed 1,75,000. Scheduled flights stay at 1,50,619.
+    An airline adds an extra Diwali flight outside its schedule. Its agreement prices extra flights at 1,75,000 instead of the scheduled 1,50,619. Add a BHS row for the aircraft with flight operation <b>Additional</b> and price 1,75,000. Operations mark the flight "Additional" on the flight report, and it is billed 1,75,000.     Scheduled flights stay at 1,50,619.
   </div>
 </section>
 
 <section class="feature">
-  <div class="tag">12 · Billed Services</div>
+  <div class="tag">12 · Master</div>
+  <h2>Equipment Master</h2>
+  <p><b>Purpose.</b> One list of equipment, services, and manpower for every station. Each row has its own short code.</p>
+  <p class="where"><b>Where:</b> Master → Equipment Master</p>
+  <h3>Steps</h3>
+  <ol>
+    <li>Find a row by code, name, type, or unit. Leave <b>Code</b> blank, type the name, and leave the field. The code is filled in from the name.</li>
+    <li>A code another row already uses is refused. The row is not saved.</li>
+    <li>Open a row to edit its units of measure. The fields save when you leave them.</li>
+  </ol>
+  <p>The same list is used at every station. Rate cards and ADS rules use these names.</p>
+  <div class="example"><div class="label">Real-life example</div>
+    Ground Power Unit keeps the code <b>GPU</b>. A new row named Push Back, with Code left blank, is saved as <b>PB</b>. A second row with the same name gets the next code, such as <b>PB-2</b>. Two rows never share a code.
+  </div>
+</section>
+
+<section class="feature">
+  <div class="tag">13 · Master</div>
+  <h2>ROE Master</h2>
+  <p><b>Purpose.</b> Keep one US dollar rate for every station. October saved here is October at Delhi, Chennai, and every other station.</p>
+  <p class="where"><b>Where:</b> Master → ROE Master</p>
+  <h3>Steps</h3>
+  <ol>
+    <li>Read the latest rate at the top. It shows the month and the rupees for 1 US dollar.</li>
+    <li>The months already saved are listed under that.</li>
+    <li>Add or correct a month when the rate for that month is agreed. Invoices for that month use this rate.</li>
+  </ol>
+  <div class="example"><div class="label">Real-life example</div>
+    A dollar invoice for October uses the October rate on this page, at every station. You do not type a different October rate for Delhi and another for Chennai.
+  </div>
+</section>
+
+<section class="feature">
+  <div class="tag">14 · Billed Services</div>
   <h2>ADS usage</h2>
   <p><b>Purpose.</b> See which equipment was used, what is chargeable, and whether the airline’s agreement lists it.</p>
   <p class="where"><b>Where:</b> Billed Services → ADS</p>
@@ -375,7 +425,7 @@
   </ol>
   <p>Flight-type counts such as passenger and freighter are not on this page. Type a name in <b>Find equipment</b> to filter the list.</p>
 
-  <div class="tag">12 · Billed Services</div>
+  <div class="tag">14 · Billed Services</div>
   <h2>ADS unbilled usage</h2>
   <p><b>Purpose.</b> Find equipment and services that were used on flights and charged nothing, so you can decide whether to charge them.</p>
   <p class="where"><b>Where:</b> Billed Services → ADS unbilled</p>
@@ -397,7 +447,7 @@
 </section>
 
 <section class="feature">
-  <div class="tag">13 · Billed Services</div>
+  <div class="tag">15 · Billed Services</div>
   <h2>Other charges</h2>
   <p><b>Purpose.</b> Bill what does not come from a flight: a fixed amount every month, or a cost you paid for the airline.</p>
   <p class="where"><b>Where:</b> Billed Services → Other charges</p>
@@ -424,7 +474,7 @@
 </section>
 
 <section class="feature">
-  <div class="tag">13 · Billed Services (continued)</div>
+  <div class="tag">15 · Billed Services (continued)</div>
   <h2>Other charges: disbursements and billing a month</h2>
   <p class="where"><b>Where:</b> Billed Services → Other charges</p>
   <h3>Add a disbursement</h3>
@@ -458,7 +508,7 @@
 </section>
 
 <section class="feature">
-  <div class="tag">14 · Workflow</div>
+  <div class="tag">16 · Workflow</div>
   <h2>Payments</h2>
   <p><b>Purpose.</b> Record money received against each issued invoice, see what is still owed, and see the interest on late payment.</p>
   <p class="where"><b>Where:</b> Workflow → Payments</p>
@@ -493,7 +543,7 @@
 </section>
 
 <section class="feature">
-  <div class="tag">15 · Workflow</div>
+  <div class="tag">17 · Workflow</div>
   <h2>Preparation: refresh, and billing a cancelled flight</h2>
   <p><b>Purpose.</b> Preparation is where flights are checked before invoicing. After any change to a contract or a price, refresh so open flights pick it up.</p>
   <p class="where"><b>Where:</b> Workflow → Preparation</p>
@@ -521,6 +571,32 @@
     <tr><td>Interest added to an invoice automatically</td><td>The Payments page works it out. Raise it as a custom bill.</td></tr>
     <tr><td>Charter flights that are not on the flight report</td><td>Bill them from Preparation → Custom.</td></tr>
   </table>
+</section>
+
+<section class="feature">
+  <div class="tag">18 · How the screens should grow</div>
+  <h2>One path, fewer pages</h2>
+  <p><b>Purpose.</b> One person should be able to bill any airline, for any service, by the same steps. A new agreement term should not mean a new page.</p>
+  <p class="where"><b>Where:</b> This is a suggestion for how the screens are arranged. It is not a button.</p>
+  <h3>The path, in this order</h3>
+  <ol>
+    <li><b>Contract first.</b> General, Aircraft, then SGHA Clauses and conditions. That is who is billed, which aircraft, the percentages, and the clauses.</li>
+    <li><b>Prices next.</b> Rate cards for BHS, ADS and RAF. Price revision when an airline's handling prices change from a date.</li>
+    <li><b>Then bill.</b> Preparation, refresh, invoice drafts, invoices. Payments when the money comes in. BHS, ADS, RAF and other charges all finish on this same path.</li>
+  </ol>
+  <h3>Where a new term should go</h3>
+  <table>
+    <tr><th style="width:42%">The new term is…</th><th>Put it here. Do not add a page.</th></tr>
+    <tr><td>A percentage on a flight</td><td>A row on SGHA Clauses and conditions. Search finds it with the others.</td></tr>
+    <tr><td>Wording, a CPI increase, or a condition that is not a percentage</td><td>A clause at the bottom of that same tab.</td></tr>
+    <tr><td>A price for equipment, a service, or manpower</td><td>A row on Rate cards → ADS. The name comes from Equipment Master.</td></tr>
+    <tr><td>A handling price for an aircraft</td><td>A row on Rate cards → BHS. Additional flights use the same card with flight operation Additional.</td></tr>
+    <tr><td>A station adhoc rate, or a RAF price</td><td>Rate cards → RAF.</td></tr>
+    <tr><td>A monthly amount, or a cost you paid for the airline</td><td>Other charges. It still becomes an invoice draft.</td></tr>
+  </table>
+  <div class="example"><div class="label">Real-life example</div>
+    Clauses used to have their own tab, ADS and Clauses. They now sit under the percentages on <b>SGHA Clauses and conditions</b>, and the same search finds both. The billing user still opens one contract, saves once, and refreshes Preparation. A future term, such as another free allowance or another percent, should join that list or a rate card in the same way, so the menu does not grow and the steps do not change from one airline to the next.
+  </div>
 </section>
 
 </body>
